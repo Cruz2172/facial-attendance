@@ -8,7 +8,7 @@ import secrets
 import traceback
 
 import click
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
 
 from .extensions import db
@@ -34,6 +34,30 @@ _INDEX_STATEMENTS = [
 ]
 
 
+# Columns added after the first release. db.create_all() creates NEW tables but
+# never adds columns to existing ones, so they are added here (idempotent).
+_NEW_COLUMNS = [
+    ('courses', 'concluded_at', 'TIMESTAMP'),
+    ('courses', 'concluded_by', 'INTEGER'),
+]
+
+
+def _add_missing_columns(log):
+    try:
+        inspector = inspect(db.engine)
+        for table, column, ddl in _NEW_COLUMNS:
+            existing = {c['name'] for c in inspector.get_columns(table)}
+            if column in existing:
+                continue
+            db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}'))
+            db.session.commit()
+            log(f'  + added column {table}.{column}')
+    except Exception as exc:
+        db.session.rollback()
+        log(f"  ! Could not add new columns: {exc}")
+        raise
+
+
 def _create_indexes(log):
     for label, statement in _INDEX_STATEMENTS:
         try:
@@ -55,6 +79,7 @@ def init_database(app, log=print):
             log('=' * 50)
             log('Tables ready: ' + ', '.join(sorted(db.metadata.tables.keys())))
 
+            _add_missing_columns(log)
             _create_indexes(log)
             ensure_state_rows()
 

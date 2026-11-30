@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "manage/_macros.html" import delete_button, confirm_modal %}
+
+{% block title %}Teachers - FaceAttend{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-0"><i class="fas fa-chalkboard-teacher text-primary me-2"></i>Teachers</h2>
+            <p class="text-muted mb-0">
+                Teacher accounts and their courses. {{ total_concluded }} of {{ total_courses }} course(s) concluded by the lecturer.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('manage.students_page') }}" class="btn btn-outline-secondary">
+                <i class="fas fa-user-graduate me-1"></i>Students
+            </a>
+            <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteAllTeachers"
+                    {% if not rows %}disabled{% endif %}>
+                <i class="fas fa-trash me-1"></i>Delete All Teachers &amp; Courses
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            {% if rows %}
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Teacher</th><th>Email</th><th>Courses</th>
+                            <th>Semester status</th><th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in rows %}
+                        <tr>
+                            <td><strong>{{ r.user.fullname }}</strong>
+                                {% if not r.user.is_approved %}<span class="badge bg-warning text-dark ms-1">Pending</span>{% endif %}
+                            </td>
+                            <td>{{ r.user.email }}</td>
+                            <td>{{ r.courses|length }}</td>
+                            <td>
+                                {% if not r.courses %}
+                                    <span class="text-muted">No courses</span>
+                                {% else %}
+                                    {% for c in r.courses %}
+                                    <div class="small mb-1">
+                                        <strong>{{ c.course.course_code }}</strong>
+                                        <span class="text-muted">({{ c.students }} students, {{ c.sessions }} sessions)</span>
+                                        {% if c.course.concluded_at %}
+                                            <span class="badge bg-success">Concluded</span>
+                                            <span class="text-muted">{{ c.course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}{% if c.concluded_by %} by {{ c.concluded_by }}{% endif %}</span>
+                                            <form method="POST" action="{{ url_for('manage.reopen_course', course_id=c.course.id) }}" class="d-inline">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button class="btn btn-link btn-sm p-0 ms-1" onclick="return confirm('Reopen this course? The lecturer will be able to take attendance again.')">Reopen</button>
+                                            </form>
+                                        {% else %}
+                                            <span class="badge bg-warning text-dark">Still teaching</span>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                {{ delete_button(url_for('manage.delete_one_teacher', user_id=r.user.id),
+                                    'Delete ' ~ r.user.fullname ~ ' and their ' ~ r.courses|length ~ ' course(s)? All sessions, rosters and attendance of those courses are removed permanently.') }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-5 text-muted">
+                <i class="fas fa-chalkboard-teacher fa-3x mb-3"></i>
+                <p class="mb-0">No teacher accounts.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{{ confirm_modal('deleteAllTeachers', 'Delete all teachers and courses?',
+    'This permanently deletes every teacher account (' ~ rows|length ~ ') AND all courses they teach, including each course\'s sessions, student rosters and attendance records. Student accounts are kept. To keep a copy of attendance, restart the semester first: that saves it to the archive.',
+    url_for('manage.delete_all_teachers'), 'DELETE', 'Delete all teachers & courses') }}
+{% endblock %}

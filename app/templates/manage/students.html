@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "manage/_macros.html" import delete_button, confirm_modal %}
+
+{% block title %}Students - FaceAttend{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-0"><i class="fas fa-user-graduate text-primary me-2"></i>Students</h2>
+            <p class="text-muted mb-0">Student accounts only. Teachers are managed on their own page.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('manage.teachers_page') }}" class="btn btn-outline-secondary">
+                <i class="fas fa-chalkboard-teacher me-1"></i>Teachers
+            </a>
+            <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteAllStudents"
+                    {% if not rows %}disabled{% endif %}>
+                <i class="fas fa-trash me-1"></i>Delete All Students
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            {% if rows %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Name</th><th>Student ID</th><th>Email</th><th>Programme</th>
+                            <th>Level</th><th>Face</th><th>Courses</th><th>Registered</th><th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in rows %}
+                        <tr>
+                            <td><strong>{{ r.user.fullname }}</strong>
+                                {% if not r.user.is_approved %}<span class="badge bg-warning text-dark ms-1">Pending</span>{% endif %}
+                            </td>
+                            <td>{{ r.student_id or '—' }}</td>
+                            <td>{{ r.user.email }}</td>
+                            <td>{{ r.course or '—' }}</td>
+                            <td>{{ r.level or '—' }}</td>
+                            <td>
+                                {% if r.face_enrolled %}<span class="badge bg-success">Enrolled</span>
+                                {% else %}<span class="badge bg-secondary">Not yet</span>{% endif %}
+                            </td>
+                            <td>{{ r.courses }}</td>
+                            <td><small>{{ r.user.created_at|localfmt('%Y-%m-%d') }}</small></td>
+                            <td class="text-end">
+                                {{ delete_button(url_for('manage.delete_one_student', user_id=r.user.id),
+                                    'Delete ' ~ r.user.fullname ~ '? This removes their account, enrolments, attendance and face data permanently.') }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-5 text-muted">
+                <i class="fas fa-user-graduate fa-3x mb-3"></i>
+                <p class="mb-0">No student accounts.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{{ confirm_modal('deleteAllStudents', 'Delete all students?',
+    'This permanently deletes every student account (' ~ rows|length ~ ') with their course enrolments, attendance records and stored face data. Teachers and courses are not touched. To keep a copy of attendance, restart the semester first: that saves it to the archive.',
+    url_for('manage.delete_all_students'), 'DELETE', 'Delete all students') }}
+{% endblock %}

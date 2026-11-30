@@ -143,6 +143,12 @@ class Course(db.Model):
     teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=utcnow)
+    # Set when the lecturer presses "End Semester" for this course. The admin
+    # pages read these to confirm the lecturer has concluded with the students.
+    # concluded_by has no foreign key on purpose (like AuditLog.user_id) so the
+    # history survives deleting the account.
+    concluded_at = db.Column(db.DateTime, nullable=True)
+    concluded_by = db.Column(db.Integer, nullable=True)
 
     enrollments = db.relationship('CourseEnrollment', backref='course', lazy=True, cascade='all, delete-orphan')
     sessions = db.relationship('AttendanceSession', backref='course', lazy=True, cascade='all, delete-orphan')
@@ -158,8 +164,22 @@ class Course(db.Model):
             'schedule': self.schedule,
             'teacher_id': self.teacher_id,
             'is_active': self.is_active,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'concluded_at': self.concluded_at.isoformat() if self.concluded_at else None,
         }
+
+    @property
+    def is_concluded(self):
+        return self.concluded_at is not None
+
+    def get_concluded_by_name(self):
+        if not self.concluded_by:
+            return None
+        try:
+            u = User.query.get(self.concluded_by)
+            return u.fullname if u else 'Deleted account'
+        except Exception:
+            return None
 
     def get_enrolled_count(self):
         """Counts only students who completed face enrollment -- an active
@@ -372,6 +392,31 @@ class CourseEnrollmentToken(db.Model):
             'is_active': self.is_active,
             'enrollment_link': self.get_enrollment_link()
         }
+
+
+class Semester(db.Model):
+    """One teaching period.
+
+    Exactly one row has ``ended_at`` NULL: the semester in progress. When the
+    admin restarts, that row is closed and its data is stored (compressed,
+    see services/semester.py) in ``payload`` so it can be viewed, exported or
+    restored later. ``started_at``..``ended_at`` is the period the data covers.
+    The payload deliberately holds NO face templates or photos.
+    """
+    __tablename__ = 'semesters'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    started_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    ended_at = db.Column(db.DateTime, nullable=True)
+    ended_by = db.Column(db.Integer, nullable=True)        # user id, no FK (survives deletion)
+    summary = db.Column(db.Text)                            # small JSON: counts for the list page
+    payload = db.Column(db.Text)                            # base64(zlib(JSON snapshot))
+    restored_at = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def is_current(self):
+        return self.ended_at is None
 
 
 class AppState(db.Model):

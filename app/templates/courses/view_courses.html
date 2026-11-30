@@ -123,9 +123,13 @@
                     </p>
                 </div>
                 <div>
+                    {% if course.concluded_at %}
+                    <span class="badge bg-dark"><i class="fas fa-flag-checkered"></i> Concluded {{ course.concluded_at|localfmt('%Y-%m-%d') }}</span>
+                    {% else %}
                     <span class="badge bg-{{ 'success' if course.is_active else 'danger' }}">
                         {{ 'Active' if course.is_active else 'Inactive' }}
                     </span>
+                    {% endif %}
                 </div>
             </div>
             {% if course.description %}
@@ -179,9 +183,11 @@
             <div class="card-body">
                 <h5><i class="fas fa-tools"></i> Teacher Actions</h5>
                 <div class="action-buttons">
+                    {% if not course.concluded_at %}
                     <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" class="btn btn-success">
                         <i class="fas fa-play"></i> Start Attendance Session
                     </a>
+                    {% endif %}
                     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#generateTokenModal">
                         <i class="fas fa-key"></i> Generate Enrollment Token
                     </button>
@@ -191,6 +197,19 @@
                         <span class="badge bg-dark">{{ pending_requests|length }}</span>
                         {% endif %}
                     </a>
+                    {% if course.concluded_at %}
+                    <span class="btn btn-outline-dark disabled">
+                        <i class="fas fa-flag-checkered"></i> Semester ended {{ course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}
+                    </span>
+                    {% else %}
+                    <form method="POST" action="{{ url_for('courses.end_course_semester', course_id=course.id) }}" class="d-inline"
+                          onsubmit="return confirm('End the semester for {{ course.course_code }}? This closes any open attendance session, stops new sessions and enrolments, and tells the administrator you have concluded with the students.')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-dark">
+                            <i class="fas fa-flag-checkered"></i> End Semester
+                        </button>
+                    </form>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -379,7 +398,7 @@
                             {% endfor %}
                         {% else %}
                             <p class="text-muted text-center my-3">No attendance sessions yet.</p>
-                            {% if session.user_role in ['teacher', 'admin'] %}
+                            {% if session.user_role in ['teacher', 'admin'] and not course.concluded_at %}
                             <div class="text-center">
                                 <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" 
                                    class="btn btn-success">

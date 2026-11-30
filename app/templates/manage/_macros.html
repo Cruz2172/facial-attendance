@@ -1,0 +1,39 @@
+{# Shared pieces for the admin management pages. #}
+
+{# One-row delete: a normal POST form with a browser confirm(). #}
+{% macro delete_button(action, message, label='Delete') %}
+<form method="POST" action="{{ action }}" class="d-inline" onsubmit='return confirm({{ message|tojson }})'>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ label }}">
+        <i class="fas fa-trash"></i> {{ label }}
+    </button>
+</form>
+{% endmacro %}
+
+{# Bulk action: a modal where the admin must type a word before the button works.
+   The server checks the word again, so this is only a convenience. #}
+{% macro confirm_modal(id, title, body, action, word, button_label, button_class='btn-danger') %}
+<div class="modal fade" id="{{ id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content" method="POST" action="{{ action }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-exclamation-triangle text-danger me-2"></i>{{ title }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>{{ body }}</p>
+                <label class="form-label">Type <strong>{{ word }}</strong> to confirm</label>
+                <input type="text" name="confirm" class="form-control" autocomplete="off" required
+                       placeholder="{{ word }}"
+                       oninput="this.form.querySelector('button[type=submit]').disabled = this.value.trim().toUpperCase() !== '{{ word }}'">
+                {{ caller() if caller else '' }}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn {{ button_class }}" disabled>{{ button_label }}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endmacro %}

@@ -278,6 +278,35 @@
                     </div>
                 </div>
             </div>
+            <div class="row">
+                <div class="col-md-3 col-sm-6 mb-2">
+                    <div class="card quick-action-card" onclick="location.href='{{ url_for('manage.students_page') }}'">
+                        <div class="card-body text-center">
+                            <i class="fas fa-user-graduate fa-2x text-primary mb-2"></i>
+                            <h6>Students</h6>
+                            <small class="text-muted">List, delete one or all</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-sm-6 mb-2">
+                    <div class="card quick-action-card" onclick="location.href='{{ url_for('manage.teachers_page') }}'">
+                        <div class="card-body text-center">
+                            <i class="fas fa-chalkboard-teacher fa-2x text-success mb-2"></i>
+                            <h6>Teachers</h6>
+                            <small class="text-muted">Courses and semester status</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-sm-6 mb-2">
+                    <div class="card quick-action-card" onclick="location.href='{{ url_for('manage.semesters_page') }}'">
+                        <div class="card-body text-center">
+                            <i class="fas fa-calendar-alt fa-2x text-warning mb-2"></i>
+                            <h6>Semesters</h6>
+                            <small class="text-muted">Restart, archive, retrieve</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 

@@ -2,6 +2,17 @@
 
 Every item maps to a problem found when reading the original code. Files marked **(new)** were added.
 
+## Admin delete / semester restart / teacher End Semester (latest change)
+**After deploying, run `python run.py init-db` again.** It adds two columns to `courses` (`concluded_at`, `concluded_by`) and creates the new `semesters` table. It is safe to re-run.
+
+* **Separate pages.** Admin menu -> *Students*, *Teachers*, *Semesters* (and the existing *All Courses*). Students and teachers are listed, counted and deleted separately.
+* **Delete buttons.** One-row delete on every student, teacher and course; *Delete All Students*, *Delete All Teachers & Courses*, *Delete All Courses*. Bulk deletes need the admin to type `DELETE`. Deleting a teacher also deletes their courses (with sessions, rosters, attendance). Admin accounts can never be deleted by these actions. Deletes are permanent; every one is written to the audit log.
+* **Restart semester** (Admin -> Semesters, type `RESTART`). The running semester is saved to the archive, then courses, sessions, rosters and attendance are cleared. Teacher and student accounts (and face enrolment) stay. Options: keep the course list (reopened, empty), or also delete student accounts.
+* **Retrieve.** Each archived semester shows the period it covers (used from -> until) and can be **viewed**, **downloaded as CSV**, or **restored**. Restoring first archives whatever is running now, so nothing is lost. Archives contain attendance history and names/e-mails but **no face templates or photos**; an account deleted since the archive is re-created without face data and that student enrols again.
+* **Teacher End Semester.** A button on every course (My Courses and the course page). It closes any open session, blocks new sessions/scans/enrolment, and records who and when. The admin sees *Concluded by lecturer* (with date) on All Courses and on the Teachers page, and the Semesters page lists lecturers who have not ended yet. The admin can reopen a course pressed by mistake.
+* New files: `app/blueprints/manage.py`, `app/services/semester.py`, `app/templates/manage/*`, `tests/test_semester_admin.py`.
+* Also fixed: a course with no description crashed the teacher's My Courses page.
+
 ## Read this first: behaviour changes and the one-time upgrade step
 1. **Run `python run.py init-db` once** after deploying. It creates the new `app_state` and `audit_log` tables and the database indexes. It is safe to re-run.
 2. **Set `SECRET_KEY` and `DATABASE_URL`.** In production the app now refuses to start without them (previously it silently used random keys / SQLite).

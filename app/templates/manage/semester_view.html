@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}{{ semester.name }} (archive) - FaceAttend{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-0"><i class="fas fa-archive text-primary me-2"></i>{{ semester.name }}</h2>
+            <p class="text-muted mb-0">Read-only archive. Used from {{ semester.started_at|localfmt('%Y-%m-%d') }}
+                until {{ semester.ended_at|localfmt('%Y-%m-%d %H:%M') }}.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="{{ url_for('manage.semesters_page') }}"><i class="fas fa-arrow-left me-1"></i>Back</a>
+            <a class="btn btn-outline-primary" href="{{ url_for('manage.export_semester', semester_id=semester.id) }}"><i class="fas fa-download me-1"></i>Download CSV</a>
+        </div>
+    </div>
+
+    {% for c in report %}
+    <div class="card mb-3">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+            <div>
+                <strong>{{ c.course_code }}</strong> &mdash; {{ c.course_name }}
+                <span class="text-muted ms-2">{{ c.teacher }}</span>
+            </div>
+            <div class="small">
+                {{ c.sessions }} session(s), {{ c.students|length }} student(s)
+                {% if c.concluded_at %}<span class="badge bg-success ms-2">Concluded {{ c.concluded_at[:10] }}</span>{% endif %}
+            </div>
+        </div>
+        {% if c.students %}
+        <div class="table-responsive">
+            <table class="table table-sm mb-0">
+                <thead class="table-light"><tr><th>Student</th><th>Student ID</th><th>Attended</th><th>%</th></tr></thead>
+                <tbody>
+                    {% for s in c.students %}
+                    <tr>
+                        <td>{{ s.name }}</td><td>{{ s.student_id or '—' }}</td>
+                        <td>{{ s.attended }} / {{ s.total }}</td>
+                        <td>{{ s.percentage }}%</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="card"><div class="card-body text-center text-muted py-5">This semester had no courses.</div></div>
+    {% endfor %}
+</div>
+{% endblock %}

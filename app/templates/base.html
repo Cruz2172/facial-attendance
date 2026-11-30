@@ -388,7 +388,7 @@
                             </a>
                         </li>
                         <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle {% if request.endpoint in ['admin.manage_users', 'admin.manage_invites', 'admin.generate_invite', 'courses.list_courses'] %}active{% endif %}" 
+                            <a class="nav-link dropdown-toggle {% if request.endpoint in ['admin.manage_users', 'admin.manage_invites', 'admin.generate_invite', 'courses.list_courses', 'manage.students_page', 'manage.teachers_page', 'manage.semesters_page', 'manage.view_semester'] %}active{% endif %}" 
                                href="#" id="adminDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                                 <i class="fas fa-shield-alt"></i> Admin
                                 {% if pending_count is defined and pending_count > 0 %}
@@ -403,6 +403,24 @@
                                         {% if pending_count is defined and pending_count > 0 %}
                                         <span class="badge bg-danger ms-1">{{ pending_count }}</span>
                                         {% endif %}
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item {% if request.endpoint == 'manage.students_page' %}active{% endif %}"
+                                       href="{{ url_for('manage.students_page') }}">
+                                        <i class="fas fa-user-graduate"></i> Students
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item {% if request.endpoint == 'manage.teachers_page' %}active{% endif %}"
+                                       href="{{ url_for('manage.teachers_page') }}">
+                                        <i class="fas fa-chalkboard-teacher"></i> Teachers
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item {% if request.endpoint in ['manage.semesters_page', 'manage.view_semester'] %}active{% endif %}"
+                                       href="{{ url_for('manage.semesters_page') }}">
+                                        <i class="fas fa-calendar-alt"></i> Semesters
                                     </a>
                                 </li>
                                 <li>

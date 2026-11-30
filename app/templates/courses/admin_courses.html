@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "manage/_macros.html" import delete_button, confirm_modal %}
 
 {% block title %}All Courses - Face Attendance{% endblock %}
 
@@ -80,6 +81,10 @@
                 <a href="{{ url_for('courses.create_course') }}" class="btn btn-primary">
                     <i class="fas fa-plus-circle"></i> Create Course
                 </a>
+                <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteAllCourses"
+                        {% if not courses %}disabled{% endif %}>
+                    <i class="fas fa-trash"></i> Delete All Courses
+                </button>
             </div>
         </div>
 
@@ -148,6 +153,7 @@
                                 <th>Sessions</th>
                                 <th>Schedule</th>
                                 <th>Status</th>
+                                <th>Semester</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -181,15 +187,33 @@
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="table-actions">
+                                    {% if course.concluded_at %}
+                                        <span class="badge bg-success">Concluded by lecturer</span>
+                                        <div class="small text-muted">{{ course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}{% if course.get_concluded_by_name() %} &middot; {{ course.get_concluded_by_name() }}{% endif %}</div>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark">Still teaching</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="table-actions d-flex flex-wrap align-items-center gap-1">
                                         <a href="{{ url_for('courses.view_course', course_id=course.id) }}" 
                                            class="btn btn-primary btn-sm" title="View">
                                             <i class="fas fa-eye"></i>
                                         </a>
+                                        {% if course.concluded_at %}
+                                        <form method="POST" action="{{ url_for('manage.reopen_course', course_id=course.id) }}" class="d-inline"
+                                              onsubmit="return confirm('Reopen this course? The lecturer will be able to take attendance again.')">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button class="btn btn-outline-secondary btn-sm" title="Reopen"><i class="fas fa-lock-open"></i></button>
+                                        </form>
+                                        {% else %}
                                         <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" 
                                            class="btn btn-success btn-sm" title="Start Session">
                                             <i class="fas fa-play"></i>
                                         </a>
+                                        {% endif %}
+                                        {{ delete_button(url_for('manage.delete_one_course', course_id=course.id),
+                                            'Delete ' ~ course.course_code ~ '? Its sessions, student roster and attendance records are removed permanently.', 'Delete') }}
                                     </div>
                                 </td>
                             </tr>
@@ -214,4 +238,8 @@
         {% endif %}
     </div>
 </div>
+
+{{ confirm_modal('deleteAllCourses', 'Delete all courses?',
+    'This permanently deletes every course (' ~ courses|length ~ ') with its sessions, student rosters and attendance records. Student and teacher accounts are kept. To keep a copy of attendance, restart the semester first: that saves it to the archive.',
+    url_for('manage.delete_all_courses'), 'DELETE', 'Delete all courses') }}
 {% endblock %}

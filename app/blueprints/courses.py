@@ -263,6 +263,11 @@ def start_attendance_session(course_id):
             flash('You can only start sessions for your own courses.', 'danger')
             return redirect(url_for('courses.view_course', course_id=course_id))
 
+        if course.concluded_at:
+            flash('This course has been concluded for the semester, so no new sessions can be started. '
+                  'Ask an administrator to reopen it if that was a mistake.', 'warning')
+            return redirect(url_for('courses.view_course', course_id=course_id))
+
         active = get_active_session_for_today(course_id)
         if active:
             flash(f'There is already an active session for this course (started at {active.session_time}).', 'warning')
@@ -407,6 +412,47 @@ def end_attendance_session(session_id):
     return redirect(url_for('courses.view_course', course_id=course.id))
 
 
+@courses_bp.route('/courses/<int:course_id>/end-semester', methods=['POST'])
+@login_required
+@teacher_or_admin_required
+def end_course_semester(course_id):
+    """The lecturer confirms they have concluded this course with the students.
+
+    Closes any session still open, marks the course concluded (and inactive, so
+    students can no longer enrol), and records who did it and when. The admin
+    pages show this, which is how the administrator knows the lecturer is done.
+    """
+    course = Course.query.get_or_404(course_id)
+
+    if course.teacher_id != session['user_id'] and session.get('user_role') != 'admin':
+        flash('You can only end the semester for your own courses.', 'danger')
+        return redirect(url_for('courses.list_courses'))
+
+    if course.concluded_at:
+        flash(f'{course.course_code} was already concluded.', 'info')
+        return redirect(url_for('courses.view_course', course_id=course.id))
+
+    try:
+        closed = AttendanceSession.query.filter_by(
+            course_id=course.id, status='active'
+        ).update({'status': 'closed'}, synchronize_session=False)
+        course.concluded_at = utcnow()
+        course.concluded_by = session['user_id']
+        course.is_active = False
+        audit('course.end_semester', 'course', course.id,
+              f'code={course.course_code} open_sessions_closed={closed}')
+        db.session.commit()
+        invalidate_course_roster_cache(course.id)
+        flash(f'{course.course_code} is concluded for this semester. The administrator can now see it.',
+              'success')
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Error ending semester for course')
+        flash('Could not end the semester for this course. Please try again.', 'danger')
+
+    return redirect(url_for('courses.view_course', course_id=course.id))
+
+
 def _already_marked_response(student_name, marked_at):
     return jsonify({
         'success': True,
@@ -442,6 +488,10 @@ def mark_course_attendance(session_id):
         user = g.current_user
         if user.role != 'admin' and course.teacher_id != user.id:
             return jsonify({'success': False, 'message': 'You do not have permission to run attendance for this course'})
+
+        if course.concluded_at:
+            return jsonify({'success': False, 'closed': True,
+                            'message': 'This course has been concluded for the semester'})
 
         # Also closes a session left open since a previous day.
         active = get_active_session_for_today(course.id)

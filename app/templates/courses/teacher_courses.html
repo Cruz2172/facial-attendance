@@ -37,7 +37,7 @@
                     <div class="card-body">
                         <p class="text-muted small mb-2">
                             <i class="fas fa-align-left"></i> 
-                            {{ (course.description|default('No description'))|truncate(60) }}
+                            {{ (course.description or 'No description')|truncate(60) }}
                         </p>
                         
                         <div class="row text-center mb-2">
@@ -75,6 +75,7 @@
                                class="btn btn-primary btn-sm flex-grow-1">
                                 <i class="fas fa-eye"></i> View
                             </a>
+                            {% if not course.concluded_at %}
                             <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" 
                                class="btn btn-success btn-sm flex-grow-1">
                                 <i class="fas fa-play"></i> Start
@@ -83,7 +84,21 @@
                                class="btn btn-outline-primary btn-sm flex-grow-1">
                                 <i class="fas fa-camera"></i> Mark
                             </a>
+                            {% endif %}
                         </div>
+                        {% if course.concluded_at %}
+                        <div class="text-center mt-2 small text-muted">
+                            <i class="fas fa-flag-checkered"></i> Semester ended {{ course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}
+                        </div>
+                        {% else %}
+                        <form method="POST" action="{{ url_for('courses.end_course_semester', course_id=course.id) }}" class="mt-2"
+                              onsubmit="return confirm('End the semester for {{ course.course_code }}? This closes any open attendance session, stops new sessions and enrolments, and tells the administrator you have concluded with the students.')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-dark btn-sm w-100">
+                                <i class="fas fa-flag-checkered"></i> End Semester
+                            </button>
+                        </form>
+                        {% endif %}
                     </div>
                 </div>
             </div>

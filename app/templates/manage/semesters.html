@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "manage/_macros.html" import confirm_modal %}
+
+{% block title %}Semesters - FaceAttend{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-0"><i class="fas fa-calendar-alt text-primary me-2"></i>Semesters</h2>
+            <p class="text-muted mb-0">Start a new semester without losing the old one. Archived semesters can be viewed, downloaded or restored.</p>
+        </div>
+        <button class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#restartSemester">
+            <i class="fas fa-redo me-1"></i>Restart / New Semester
+        </button>
+    </div>
+
+    <!-- Current semester -->
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">
+            <i class="fas fa-play-circle me-1"></i>Running now: <strong>{{ current.name }}</strong>
+            <span class="ms-2 small opacity-75">since {{ current.started_at|localfmt('%Y-%m-%d') }}</span>
+        </div>
+        <div class="card-body">
+            <div class="row text-center g-3">
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.courses }}</div><small class="text-muted">Courses</small></div>
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.concluded_courses }}/{{ counts.courses }}</div><small class="text-muted">Concluded by lecturer</small></div>
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.sessions }}</div><small class="text-muted">Sessions</small></div>
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.attendance_records }}</div><small class="text-muted">Attendance records</small></div>
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.students }}</div><small class="text-muted">Students</small></div>
+                <div class="col-6 col-md-2"><div class="h4 mb-0">{{ counts.teachers }}</div><small class="text-muted">Teachers</small></div>
+            </div>
+
+            {% if waiting %}
+            <hr>
+            <p class="mb-2"><i class="fas fa-hourglass-half text-warning me-1"></i>
+                <strong>Lecturers who have not pressed End Semester yet:</strong></p>
+            <ul class="small mb-0">
+                {% for w in waiting %}
+                <li><strong>{{ w.code }}</strong> {{ w.name }} &mdash; {{ w.teacher }}</li>
+                {% endfor %}
+            </ul>
+            {% elif counts.courses %}
+            <hr>
+            <p class="mb-0 text-success"><i class="fas fa-check-circle me-1"></i>Every lecturer has concluded their courses. This semester is ready to be restarted.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Archive -->
+    <div class="card">
+        <div class="card-header"><i class="fas fa-archive me-1"></i>Archived semesters</div>
+        <div class="card-body p-0">
+            {% if archives %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>Semester</th><th>Used from &rarr; until</th><th>Courses</th><th>Sessions</th><th>Records</th><th class="text-end">Retrieve</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for a in archives %}
+                        <tr>
+                            <td><strong>{{ a.semester.name }}</strong>
+                                {% if a.semester.restored_at %}<span class="badge bg-info ms-1">restored before</span>{% endif %}
+                            </td>
+                            <td>{{ a.semester.started_at|localfmt('%Y-%m-%d') }} &rarr; {{ a.semester.ended_at|localfmt('%Y-%m-%d %H:%M') }}</td>
+                            <td>{{ a.summary.get('courses', '—') }}</td>
+                            <td>{{ a.summary.get('sessions', '—') }}</td>
+                            <td>{{ a.summary.get('attendance_records', '—') }}</td>
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('manage.view_semester', semester_id=a.semester.id) }}"><i class="fas fa-eye"></i> View</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('manage.export_semester', semester_id=a.semester.id) }}"><i class="fas fa-download"></i> CSV</a>
+                                <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#restore{{ a.semester.id }}"><i class="fas fa-undo"></i> Restore</button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-5 text-muted">
+                <i class="fas fa-archive fa-3x mb-3"></i>
+                <p class="mb-0">Nothing archived yet. When you restart, the finished semester is saved here.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% call confirm_modal('restartSemester', 'Restart: archive this semester and begin a new one',
+    'The current semester (' ~ current.name ~ ') is saved to the archive, then the courses, sessions, rosters and attendance are cleared for a fresh start. Teacher accounts and student accounts (with their face enrolment) stay, so nobody has to register again.',
+    url_for('manage.restart_semester'), 'RESTART', 'Archive & start new semester', 'btn-warning') %}
+    <div class="mt-3">
+        <label class="form-label">Name for the semester being archived</label>
+        <input type="text" name="archive_name" class="form-control" maxlength="120" value="{{ current.name }}">
+    </div>
+    <div class="mt-2">
+        <label class="form-label">Name of the new semester</label>
+        <input type="text" name="new_name" class="form-control" maxlength="120" placeholder="e.g. Second Semester 2027">
+    </div>
+    <div class="form-check mt-3">
+        <input class="form-check-input" type="checkbox" name="keep_courses" id="keepCourses">
+        <label class="form-check-label" for="keepCourses">Keep the course list (courses are reopened with no sessions, students or attendance)</label>
+    </div>
+    <div class="form-check mt-2">
+        <input class="form-check-input" type="checkbox" name="delete_students" id="delStudents">
+        <label class="form-check-label" for="delStudents">Also delete all student accounts (they will have to register and enrol their face again)</label>
+    </div>
+{% endcall %}
+
+{% for a in archives %}
+{{ confirm_modal('restore' ~ a.semester.id, 'Restore "' ~ a.semester.name ~ '"?',
+    'This brings back its courses, rosters, sessions and attendance as the running semester. The semester running now is archived first (if it holds any data), so nothing is lost. Any accounts deleted since then are re-created without face data.',
+    url_for('manage.restore_semester', semester_id=a.semester.id), 'RESTORE', 'Restore this semester', 'btn-success') }}
+{% endfor %}
+{% endblock %}
