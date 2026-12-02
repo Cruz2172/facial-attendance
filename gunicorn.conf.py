@@ -9,8 +9,8 @@ import os
 
 bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
 worker_class = 'gthread'
-workers = int(os.environ.get('WEB_CONCURRENCY', 2))
-threads = int(os.environ.get('GUNICORN_THREADS', 4))
+workers = int(os.environ.get('WEB_CONCURRENCY', 1))
+threads = int(os.environ.get('GUNICORN_THREADS', 2))
 
 timeout = int(os.environ.get('GUNICORN_TIMEOUT', 120))   # slow face jobs must not be killed mid-flight
 graceful_timeout = 30
