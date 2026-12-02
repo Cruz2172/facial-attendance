@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Enroll in Course{% endblock %}
+{% block title %}Add courses{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -47,149 +47,115 @@
 {% block content %}
 <div class="row">
     <div class="col-lg-8 mx-auto">
-        <!-- Flash Messages -->
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="alert alert-{{ 'danger' if category == 'error' else 'success' if category == 'success' else 'warning' }} alert-dismissible fade show" role="alert">
-                        {{ message }}
-                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                    </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
 
-        <!-- Header -->
         <div class="enroll-header">
-            <h2><i class="fas fa-user-graduate"></i> Enroll in Course</h2>
-            <p class="mb-0">Enter the enrollment token provided by your teacher</p>
+            <h2><i class="fas fa-user-graduate"></i> Add courses</h2>
+            <p class="mb-0">Enter the code your lecturer gave your class</p>
         </div>
 
-        <!-- Course Info (if course is already known via token) -->
-        {% if course %}
-        <div class="card mb-4">
+        {% if kind == 'lecturer' %}
+        <!-- Opened from a lecturer's shared link -->
+        <div class="card mb-4"><div class="card-body">
+            <h5>{{ lc.lecturer.fullname }} &middot; {{ lc.semester.label }}</h5>
+            {% if block_reason %}
+                <div class="alert alert-danger mb-0"><i class="fas fa-ban"></i> {{ block_reason }}</div>
+            {% else %}
+                <p class="text-muted">This code registers you for all of these courses:</p>
+                <ul class="list-group mb-3">
+                {% for o in offerings %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <span><strong>{{ o.course.course_code }}</strong> <span class="text-muted">{{ o.course.course_name }}</span></span>
+                        {% if o.id in have %}<span class="badge bg-secondary">Already registered</span>{% else %}<span class="badge bg-primary">Will be added</span>{% endif %}
+                    </li>
+                {% endfor %}
+                </ul>
+                <form method="POST" action="{{ url_for('courses.enroll_via_link', token_code=token_code) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-primary btn-lg w-100"><i class="fas fa-check-circle"></i> Register for these courses</button>
+                </form>
+            {% endif %}
+        </div></div>
+
+        {% elif kind == 'carryover' %}
+        <!-- Opened from a single-course (carryover) link -->
+        <div class="card mb-4"><div class="card-body">
+            {% if offering %}
+            <div class="small text-muted">Carryover course</div>
+            <h5>{{ course.course_code }} &middot; {{ course.course_name }}</h5>
+            <p class="text-muted">{{ offering.semester.label }} &middot; {{ offering.lecturer.fullname }}</p>
+            {% if existing %}
+                <div class="alert alert-info mb-0">You have already registered for this course ({{ existing.registration_type|capitalize }}, {{ existing.approval_status }}). A course cannot be registered twice.</div>
+            {% elif block_reason %}
+                <div class="alert alert-danger mb-0"><i class="fas fa-ban"></i> {{ block_reason }}</div>
+            {% else %}
+                <form method="POST" action="{{ url_for('courses.enroll_via_link', token_code=token_code) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-primary btn-lg w-100"><i class="fas fa-redo"></i> Register as carryover</button>
+                </form>
+            {% endif %}
+            {% else %}<div class="alert alert-danger mb-0">{{ block_reason }}</div>{% endif %}
+        </div></div>
+
+        {% elif kind == 'invalid' %}
+        <div class="alert alert-danger"><i class="fas fa-ban"></i> {{ block_reason }}</div>
+        {% endif %}
+
+        {% if kind in ('entry', 'invalid') %}
+        <div class="card mb-3">
             <div class="card-body">
-                <div class="course-info-card">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="label">📚 Course Code</div>
-                            <div class="fw-bold fs-4">{{ course.course_code }}</div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="label">📖 Course Name</div>
-                            <div class="fw-bold">{{ course.course_name }}</div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="label">👨‍🏫 Teacher</div>
-                            <div>{{ course.get_teacher_name() or 'Not assigned' }}</div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="label">📅 Schedule</div>
-                            <div>{{ course.schedule or 'Not set' }}</div>
-                        </div>
-                        <div class="col-12 mt-2">
-                            <div class="label">📝 Description</div>
-                            <div class="text-muted">{{ course.description or 'No description provided' }}</div>
-                        </div>
+                <h5 class="mb-1"><i class="fas fa-key text-primary"></i> Your lecturer's code</h5>
+                <p class="text-muted small">One code from each lecturer registers you for <strong>all</strong> of that lecturer's courses at once. A code works only once for you. Add the next lecturer's code the same way.</p>
+                <form method="POST" action="{{ url_for('courses.enroll_with_token') }}" id="codeForm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="input-group input-group-lg">
+                        <input type="text" class="form-control text-uppercase" id="token_code" name="token_code" required autocomplete="off"
+                               placeholder="Lecturer code" autofocus>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-check"></i> Register</button>
                     </div>
-                </div>
+                </form>
+                <div class="mt-3 small">Missed a course earlier? <a href="{{ url_for('courses.carryover') }}"><strong>Register a carryover course</strong></a>.</div>
             </div>
-        </div>
-        {% else %}
-        <!-- Info when no course is loaded -->
-        <div class="alert alert-info">
-            <i class="fas fa-info-circle"></i> 
-            Enter the 8-character token code provided by your teacher. The token is usually shared in class or via email.
         </div>
         {% endif %}
 
-        <!-- Enrollment Form -->
+        {% if my_regs is defined %}
         <div class="card">
-            <div class="card-body">
-                <h5 class="mb-3"><i class="fas fa-key text-primary"></i> Enter Enrollment Token</h5>
-                <form method="POST" action="{{ url_for('courses.enroll_with_token') }}">
-                    {{ csrf_token() }}
-                    
-                    <div class="mb-3">
-                        <label for="token_code" class="form-label fw-bold">Token Code</label>
-                        <input type="text" 
-                               class="form-control token-input" 
-                               id="token_code" 
-                               name="token_code" 
-                               placeholder="ABCD1234" 
-                               required
-                               maxlength="8"
-                               minlength="8"
-                               autofocus
-                               value="{{ request.form.get('token_code', '') }}">
-                        <small class="text-muted">
-                            <i class="fas fa-info-circle"></i> 
-                            Enter the 8-character token provided by your teacher (case insensitive)
-                        </small>
-                        <div class="invalid-feedback">
-                            Token must be exactly 8 characters
-                        </div>
-                    </div>
-
-                    <!-- Token Preview -->
-                    <div class="token-preview mb-3" id="tokenPreview">
-                        <span class="text-muted">Token preview will appear here</span>
-                    </div>
-
-                    <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-primary btn-lg">
-                            <i class="fas fa-check-circle"></i> Enroll in Course
-                        </button>
-                        <a href="{{ url_for('student.browse_courses') }}" class="btn btn-outline-secondary">
-                            <i class="fas fa-arrow-left"></i> Browse All Courses
-                        </a>
-                        <a href="{{ url_for('main.dashboard') }}" class="btn btn-outline-secondary">
-                            <i class="fas fa-home"></i> Back to Dashboard
-                        </a>
-                    </div>
-                </form>
-            </div>
+            <div class="card-header fw-bold">Your courses{% if semester %} &middot; {{ semester.label }}{% endif %}</div>
+            {% if my_regs %}
+            <ul class="list-group list-group-flush">
+                {% for r in my_regs %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span><strong>{{ r.offering.course.course_code }}</strong> <span class="text-muted small">{{ r.offering.course.course_name }}</span></span>
+                    <span>
+                        <span class="badge bg-light text-dark border">{{ r.registration_type|capitalize }}</span>
+                        <span class="badge bg-{{ 'success' if r.approval_status == 'approved' else 'warning' if r.approval_status == 'pending' else 'secondary' }}">{{ r.approval_status|capitalize }}</span>
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="card-body text-muted">No courses yet. Enter your first lecturer code above.</div>
+            {% endif %}
         </div>
+        {% endif %}
 
-        <!-- Info Alert -->
-        <div class="alert alert-info mt-3">
-            <i class="fas fa-info-circle"></i> 
-            <strong>Don't have a token?</strong> Ask your teacher to generate one for you. 
-            Teachers can create enrollment links that allow direct enrollment without approval.
-        </div>
+        {% if kind in ('lecturer', 'carryover') %}
+        <div class="text-center mt-3"><a href="{{ url_for('courses.enroll_with_token') }}" class="btn btn-outline-secondary">Back to Add courses</a></div>
+        {% endif %}
     </div>
 </div>
+{% endblock %}
 
+{% block extra_js %}
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    const tokenInput = document.getElementById('token_code');
-    const tokenPreview = document.getElementById('tokenPreview');
-    
-    if (tokenInput) {
-        // Auto-uppercase and clean input
-        tokenInput.addEventListener('input', function() {
-            this.value = this.value.toUpperCase();
-            // Remove any spaces or special characters
-            this.value = this.value.replace(/[^A-Z0-9]/g, '');
-            
-            // Update preview
-            const val = this.value;
-            if (val.length > 0) {
-                const formatted = val.padEnd(8, '▢');
-                tokenPreview.innerHTML = `<strong style="font-size:24px;letter-spacing:8px;">${formatted}</strong>`;
-            } else {
-                tokenPreview.innerHTML = '<span class="text-muted">Token preview will appear here</span>';
-            }
-        });
-        
-        // Auto-submit if token length reaches 8 (optional)
-        tokenInput.addEventListener('keyup', function(e) {
-            if (this.value.length === 8 && e.key !== 'Backspace' && e.key !== 'Delete') {
-                // Uncomment below to auto-submit
-                // this.closest('form').submit();
-            }
-        });
-    }
+document.addEventListener('DOMContentLoaded', function () {
+    const input = document.getElementById('token_code');
+    if (!input) return;
+    input.addEventListener('change', function () {   // accept a pasted link
+        const m = this.value.match(/\/courses\/enroll\/([^\/?#\s]+)/);
+        if (m) this.value = m[1];
+        this.value = this.value.trim();
+    });
 });
 </script>
 {% endblock %}

@@ -164,16 +164,16 @@
             <h5><i class="fas fa-bolt text-primary me-2"></i>Quick Actions</h5>
             <div class="row">
                 <div class="col-md-3 col-sm-6 mb-2">
-                    <div class="quick-action-card" onclick="location.href='{{ url_for('courses.create_course') }}'">
+                    <div class="quick-action-card" onclick="location.href='{{ url_for('offerings.new_offering') }}'">
                         <i class="fas fa-plus-circle text-primary"></i>
                         <h6>Create Course</h6>
-                        <small class="text-muted">Start a new course</small>
+                        <small class="text-muted">Offer a course this semester</small>
                     </div>
                 </div>
                 <div class="col-md-3 col-sm-6 mb-2">
                     <div class="quick-action-card" onclick="location.href='{{ url_for('teacher.generate_student_invite') }}'">
                         <i class="fas fa-link text-success"></i>
-                        <h6>Student Invite</h6>
+                        <h6>Student sign-up link <small class="text-muted">(creates accounts &mdash; not a course code)</small></h6>
                         <small class="text-muted">Generate registration link</small>
                     </div>
                 </div>
@@ -233,10 +233,10 @@
                                         </div>
                                         <div class="text-muted small">
                                             <i class="fas fa-clock me-1"></i>
-                                            {{ course.get_pending_requests_count() }} pending
+                                            {{ course.get_pending_count() }} pending
                                         </div>
                                         <div class="mt-2">
-                                            <a href="{{ url_for('courses.view_course', course_id=course.id) }}" 
+                                            <a href="{{ url_for('courses.view_offering', offering_id=course.id) }}" 
                                                class="btn btn-sm btn-outline-primary w-100">
                                                 <i class="fas fa-eye"></i> View
                                             </a>
@@ -249,9 +249,14 @@
                     {% else %}
                         <div class="text-center py-4">
                             <i class="fas fa-book fa-3x text-muted mb-3"></i>
-                            <p class="text-muted">You haven't created any courses yet.</p>
-                            <a href="{{ url_for('courses.create_course') }}" class="btn btn-primary">
-                                <i class="fas fa-plus-circle"></i> Create Your First Course
+                            <p class="text-muted">
+                                {% if active_semester %}You have not created any course this semester yet.
+                                {% else %}No semester is running right now.{% endif %}
+                                <br><strong>Your earlier courses are safe.</strong> See them in
+                                <a href="{{ url_for('offerings.my_offerings') }}">My Courses</a> and
+                                <a href="{{ url_for('records.index') }}">Records</a>.</p>
+                            <a href="{{ url_for('offerings.new_offering') }}" class="btn btn-primary">
+                                <i class="fas fa-plus-circle"></i> Create a Course
                             </a>
                         </div>
                     {% endif %}

@@ -7,13 +7,14 @@ from ..audit import audit
 from ..extensions import db, limiter
 from ..decorators import login_required, admin_required, teacher_or_admin_required
 from ..models import (
-    User, Student, Course, InviteCode, AttendanceRecord, CourseEnrollment, AttendanceSession,
-    CourseEnrollmentToken, CourseEnrollmentRequest
+    User, Student, Course, InviteCode, AttendanceRecord, AttendanceSession,
+    CourseEnrollmentToken, CourseEnrollmentRequest, CourseOffering, StudentCourseRegistration,
+    CourseAssignment,
 )
 from ..services.enrollment import delete_face_image
 from ..timeutil import utcnow, now_local
 from ..utils import (
-    invalidate_face_cache, invalidate_course_roster_cache, _chunked,
+    invalidate_face_cache, _chunked,
     count_attendance_records_by_student_and_sessions
 )
 
@@ -31,6 +32,14 @@ def _prepare_user_removal(user):
         return (f'{user.fullname} started attendance sessions, so deleting the account would '
                 f'lose that history. Deactivate the account instead.')
 
+    if user.role == 'teacher' and CourseOffering.query.filter_by(lecturer_id=user.id).first():
+        return (f'{user.fullname} has taught course offerings, so deleting the account would '
+                f'lose that history. Deactivate the account instead.')
+
+    # Catalogue rows keep teacher_id as a plain "first owner" reference: hand it to the admin.
+    Course.query.filter_by(teacher_id=user.id).update(
+        {'teacher_id': session['user_id']}, synchronize_session=False)
+    CourseAssignment.query.filter_by(lecturer_id=user.id).delete(synchronize_session=False)
     CourseEnrollmentToken.query.filter_by(created_by=user.id).delete(synchronize_session=False)
     CourseEnrollmentRequest.query.filter_by(reviewed_by=user.id).update(
         {'reviewed_by': None}, synchronize_session=False)
@@ -89,19 +98,19 @@ def admin_dashboard():
         total_courses = Course.query.count()
         pending_approvals = User.query.filter_by(is_approved=False).count()
 
-        all_active_enrollments = CourseEnrollment.query.filter_by(status='active').all()
+        all_active_enrollments = StudentCourseRegistration.query.filter_by(approval_status='approved').all()
         enrolled_course_ids_by_user = {}
         for e in all_active_enrollments:
-            enrolled_course_ids_by_user.setdefault(e.student_id, []).append(e.course_id)
+            enrolled_course_ids_by_user.setdefault(e.student_id, []).append(e.course_offering_id)
 
-        all_course_ids = list({e.course_id for e in all_active_enrollments})
+        all_course_ids = list({e.course_offering_id for e in all_active_enrollments})
         course_sessions_map = {}
         if all_course_ids:
             for batch in _chunked(all_course_ids):
                 for s in AttendanceSession.query.filter(
-                    AttendanceSession.course_id.in_(batch)
+                    AttendanceSession.course_offering_id.in_(batch)
                 ).all():
-                    course_sessions_map.setdefault(s.course_id, []).append(s.id)
+                    course_sessions_map.setdefault(s.course_offering_id, []).append(s.id)
 
         all_students = Student.query.order_by(Student.enrolled_at.desc()).all()
         students_data = []
@@ -485,52 +494,8 @@ def check_invite():
 @login_required
 @admin_required
 def list_courses():
-    try:
-        courses = Course.query.order_by(Course.course_name).all()
-        course_ids = [c.id for c in courses]
-
-        enrollment_counts = {}
-        session_counts = {}
-        if course_ids:
-            for batch in _chunked(course_ids):
-                for cid, count in db.session.query(
-                    CourseEnrollment.course_id, db.func.count(CourseEnrollment.id)
-                ).filter(
-                    CourseEnrollment.course_id.in_(batch),
-                    CourseEnrollment.status == 'active'
-                ).group_by(CourseEnrollment.course_id).all():
-                    enrollment_counts[cid] = count
-
-                for cid, count in db.session.query(
-                    AttendanceSession.course_id, db.func.count(AttendanceSession.id)
-                ).filter(
-                    AttendanceSession.course_id.in_(batch)
-                ).group_by(AttendanceSession.course_id).all():
-                    session_counts[cid] = count
-
-        teacher_ids = list({c.teacher_id for c in courses if c.teacher_id})
-        teachers_map = {}
-        if teacher_ids:
-            teachers_map = {u.id: u for u in User.query.filter(User.id.in_(teacher_ids)).all()}
-
-        courses_data = []
-        for course in courses:
-            teacher = teachers_map.get(course.teacher_id)
-            courses_data.append({
-                'id': course.id,
-                'course_code': course.course_code,
-                'course_name': course.course_name,
-                'is_active': course.is_active,
-                'teacher_name': teacher.fullname if teacher else 'Unassigned',
-                'student_count': enrollment_counts.get(course.id, 0),
-                'session_count': session_counts.get(course.id, 0),
-            })
-
-        return render_template('admin/courses.html', courses=courses_data)
-    except Exception:
-        current_app.logger.exception("Error loading courses")
-        flash('Error loading courses.', 'danger')
-        return redirect(url_for('admin.admin_dashboard'))
+    """The official catalogue now lives under Academic management."""
+    return redirect(url_for('academic.catalogue'))
 
 
 @admin_bp.route('/admin/students/search')
@@ -553,25 +518,26 @@ def attendance_report():
     try:
         course_id_filter = request.args.get('course', type=int)
 
-        courses = Course.query.order_by(Course.course_name).all()
+        courses = sorted(CourseOffering.query.all(), key=lambda o: (o.course.course_code, -o.id))
 
-        enrollments_query = CourseEnrollment.query.filter_by(status='active')
+        # Filter by offering (a course in one semester); no filter = every semester.
+        enrollments_query = StudentCourseRegistration.query.filter_by(approval_status='approved')
         if course_id_filter:
-            enrollments_query = enrollments_query.filter_by(course_id=course_id_filter)
+            enrollments_query = enrollments_query.filter_by(course_offering_id=course_id_filter)
         all_active_enrollments = enrollments_query.all()
 
         enrolled_course_ids_by_user = {}
         for e in all_active_enrollments:
-            enrolled_course_ids_by_user.setdefault(e.student_id, []).append(e.course_id)
+            enrolled_course_ids_by_user.setdefault(e.student_id, []).append(e.course_offering_id)
 
-        all_course_ids = list({e.course_id for e in all_active_enrollments})
+        all_course_ids = list({e.course_offering_id for e in all_active_enrollments})
         course_sessions_map = {}
         if all_course_ids:
             for batch in _chunked(all_course_ids):
                 for s in AttendanceSession.query.filter(
-                    AttendanceSession.course_id.in_(batch)
+                    AttendanceSession.course_offering_id.in_(batch)
                 ).all():
-                    course_sessions_map.setdefault(s.course_id, []).append(s.id)
+                    course_sessions_map.setdefault(s.course_offering_id, []).append(s.id)
 
         student_user_ids = list(enrolled_course_ids_by_user.keys())
         students_map = {}

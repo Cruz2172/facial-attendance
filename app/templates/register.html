@@ -3,6 +3,14 @@
 {% block title %}Register - Face Attendance{% endblock %}
 
 {% block content %}
+{% if semester_link %}
+<div class="container mt-3" style="max-width: 560px;">
+    <div class="alert alert-primary text-center mb-0">
+        <strong>Already registered?</strong> You do not need a new account.
+        <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-sm ms-2">Log in &amp; add your courses</a>
+    </div>
+</div>
+{% endif %}
 <div class="row justify-content-center">
     <div class="col-md-6">
         <div class="card shadow-lg">

@@ -120,6 +120,7 @@ class Config:
     REGISTER_RATE_LIMIT = os.environ.get('REGISTER_RATE_LIMIT', '200 per hour')
     ENROLL_RATE_LIMIT = os.environ.get('ENROLL_RATE_LIMIT', '10 per minute')
     SCAN_RATE_LIMIT = os.environ.get('SCAN_RATE_LIMIT', '90 per minute')
+    REGISTRATION_RATE_LIMIT = os.environ.get('REGISTRATION_RATE_LIMIT', '30 per minute')
     SENSITIVE_RATE_LIMIT = os.environ.get('SENSITIVE_RATE_LIMIT', '30 per minute')
 
     # ---- Files --------------------------------------------------------------
@@ -183,6 +184,9 @@ class Config:
 
     ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@faceattend.com')
     ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
+    # Academic calendar: by default only ONE academic session and ONE semester may
+    # be active at a time. Set true only if the institution really runs overlapping periods.
+    ALLOW_CONCURRENT_ACADEMIC_PERIODS = _env_bool('ALLOW_CONCURRENT_ACADEMIC_PERIODS', False)
     SEED_DEMO_DATA = os.environ.get('SEED_DEMO_DATA', '').lower() == 'true'
 
 

@@ -12,8 +12,11 @@
                 {{ course.course_name }}
             </h2>
             <p class="mb-0">
-                <i class="fas fa-user-tie"></i> Instructor: {{ course.get_teacher_name() }}
+                <i class="fas fa-user-tie"></i> Instructor: {{ offering.lecturer.fullname }} &middot; {{ offering.semester.label }}
             </p>
+            {% if registration %}
+            <p class="mb-1"><span class="badge bg-light text-dark">{{ registration.registration_type|capitalize }}</span> <span class="badge bg-light text-dark">{{ registration.approval_status|capitalize }}</span></p>
+            {% endif %}
             {% if course.schedule %}
                 <p class="mb-0">
                     <i class="fas fa-calendar-alt"></i> {{ course.schedule }}

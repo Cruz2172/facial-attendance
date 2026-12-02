@@ -1,122 +1,107 @@
 {% extends "base.html" %}
-
-{% block title %}My Courses - Face Attendance{% endblock %}
-
+{% from "academic/_status.html" import status_badge %}
+{% block title %}My Courses{% endblock %}
 {% block content %}
-<div class="row">
-    <div class="col-12">
-        <!-- Header -->
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
-            <div>
-                <h2 class="mb-0">
-                    <i class="fas fa-chalkboard-teacher text-primary"></i> My Courses
-                </h2>
-                <p class="text-muted mb-0">Manage all the courses you teach</p>
-            </div>
-            <div>
-                <a href="{{ url_for('courses.create_course') }}" class="btn btn-primary">
-                    <i class="fas fa-plus-circle"></i> Create New Course
-                </a>
-            </div>
-        </div>
+<div class="container mt-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0"><i class="fas fa-book text-primary"></i> My Courses</h1>
+    <a class="btn btn-primary" href="{{ url_for('offerings.new_offering') }}"><i class="fas fa-plus"></i> Create a course</a>
+  </div>
 
-        <!-- Course Cards -->
-        {% if courses and courses|length > 0 %}
-        <div class="row">
-            {% for course in courses %}
-            <div class="col-lg-4 col-md-6 mb-4">
-                <div class="card h-100">
-                    <div class="card-header bg-primary text-white">
-                        <h5 class="mb-0 text-truncate">
-                            <i class="fas fa-book"></i> {{ course.course_code|default('N/A') }}
-                        </h5>
-                        <small class="text-white-50 text-truncate d-block">
-                            {{ course.course_name|default('Unknown Course') }}
-                        </small>
-                    </div>
-                    <div class="card-body">
-                        <p class="text-muted small mb-2">
-                            <i class="fas fa-align-left"></i> 
-                            {{ (course.description or 'No description')|truncate(60) }}
-                        </p>
-                        
-                        <div class="row text-center mb-2">
-                            <div class="col-4">
-                                <div class="fw-bold text-primary">{{ course.get_enrolled_count()|default(0) }}</div>
-                                <small class="text-muted">Students</small>
-                            </div>
-                            <div class="col-4">
-                                <div class="fw-bold text-primary">{{ course.sessions|length }}</div>
-                                <small class="text-muted">Sessions</small>
-                            </div>
-                            <div class="col-4">
-                                <div class="fw-bold text-primary">
-                                    {% set active_sessions = 0 %}
-                                    {% for session in course.sessions %}
-                                        {% if session.status == 'active' %}
-                                            {% set active_sessions = active_sessions + 1 %}
-                                        {% endif %}
-                                    {% endfor %}
-                                    {{ active_sessions }}
-                                </div>
-                                <small class="text-muted">Active</small>
-                            </div>
-                        </div>
-                        
-                        <div class="mt-2">
-                            <small class="text-muted">
-                                <i class="fas fa-calendar-alt"></i> {{ course.schedule|default('Schedule not set') }}
-                            </small>
-                        </div>
-                    </div>
-                    <div class="card-footer bg-transparent">
-                        <div class="d-flex gap-2">
-                            <a href="{{ url_for('courses.view_course', course_id=course.id) }}" 
-                               class="btn btn-primary btn-sm flex-grow-1">
-                                <i class="fas fa-eye"></i> View
-                            </a>
-                            {% if not course.concluded_at %}
-                            <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" 
-                               class="btn btn-success btn-sm flex-grow-1">
-                                <i class="fas fa-play"></i> Start
-                            </a>
-                            <a href="{{ url_for('legacy.mark_attendance', course=course.id) }}" 
-                               class="btn btn-outline-primary btn-sm flex-grow-1">
-                                <i class="fas fa-camera"></i> Mark
-                            </a>
-                            {% endif %}
-                        </div>
-                        {% if course.concluded_at %}
-                        <div class="text-center mt-2 small text-muted">
-                            <i class="fas fa-flag-checkered"></i> Semester ended {{ course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}
-                        </div>
-                        {% else %}
-                        <form method="POST" action="{{ url_for('courses.end_course_semester', course_id=course.id) }}" class="mt-2"
-                              onsubmit="return confirm('End the semester for {{ course.course_code }}? This closes any open attendance session, stops new sessions and enrolments, and tells the administrator you have concluded with the students.')">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn btn-dark btn-sm w-100">
-                                <i class="fas fa-flag-checkered"></i> End Semester
-                            </button>
-                        </form>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-        {% else %}
-        <!-- Empty State -->
-        <div class="card">
-            <div class="card-body text-center py-5">
-                <i class="fas fa-chalkboard-teacher fa-4x text-muted mb-3"></i>
-                <h4>No Courses Created Yet</h4>
-                <p class="text-muted">You haven't created any courses. Click the button below to get started.</p>
-                <a href="{{ url_for('courses.create_course') }}" class="btn btn-primary mt-3">
-                    <i class="fas fa-plus-circle"></i> Create Your First Course
-                </a>
-            </div>
-        </div>
-        {% endif %}
+  <p class="text-muted">
+    {% if active_semester %}Current semester: <strong>{{ active_semester.label }}</strong>{% else %}There is no running semester right now. <strong>Your courses are safe</strong> &mdash; they are listed under &ldquo;Previous semesters&rdquo; below, and you can create them again as soon as the administrator starts the next semester.{% endif %}
+  </p>
+
+  {% if class_code %}
+  <div class="card border-success mb-4"><div class="card-body">
+    <div class="small text-success fw-bold">YOUR CLASS CODE &mdash; ONE CODE FOR ALL YOUR COURSES</div>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <div class="fs-1 fw-bold" style="font-family: monospace; letter-spacing: 8px;" id="classCode">{{ class_code.code }}</div>
+        <div class="small text-muted">A student who enters it is registered for all {{ class_course_count }} of your course(s) in {{ active_semester.label }}.
+          It can only be used once per student. Registered so far: {{ class_code.used_count }} student(s).</div>
+      </div>
+      <div class="d-flex flex-column gap-2">
+        <button type="button" class="btn btn-success" onclick="copyCode('classCode', this)">Copy code</button>
+        <form method="POST" action="{{ url_for('offerings.new_class_code') }}"
+              onsubmit="return confirm('Generate a new class code? The current code will stop working (students already registered stay registered).')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-outline-secondary btn-sm w-100">Generate a new code</button>
+        </form>
+      </div>
     </div>
+  </div></div>
+  {% endif %}
+
+  <h2 class="h5">This semester</h2>
+  <div class="row">
+  {% for o in current %}
+    <div class="col-md-6 col-lg-4 mb-3"><div class="card h-100"><div class="card-body">
+      <div class="d-flex justify-content-between"><span class="badge bg-primary">{{ o.course.course_code }}</span>{{ status_badge(o.status) }}</div>
+      <p class="mt-2 mb-1">{{ o.course.course_name }}</p>
+      <p class="small text-muted mb-2">{{ o.get_enrolled_count() }} registered &middot; {{ o.get_pending_count() }} pending</p>
+      {% if codes.get(o.id) %}
+      <div class="border rounded p-2 mb-2 bg-light">
+        <div class="small text-muted">Carryover code &mdash; only for a student carrying <em>this</em> course over</div>
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="fs-4 fw-bold" style="font-family: monospace; letter-spacing: 4px;" id="code{{ o.id }}">{{ codes[o.id].token_code }}</span>
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="copyCode('code{{ o.id }}', this)">Copy</button>
+        </div>
+        <form method="POST" action="{{ url_for('offerings.new_code', offering_id=o.id) }}" class="mt-1"
+              onsubmit="return confirm('Generate a new code for {{ o.course.course_code }}? The current code will stop working (students already registered stay registered).')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-link btn-sm p-0">New carryover code</button>
+        </form>
+      </div>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-1">
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('courses.view_offering', offering_id=o.id) }}">Manage</a>
+        {% if o.is_teaching_open %}<a class="btn btn-sm btn-success" href="{{ url_for('courses.start_attendance_session', offering_id=o.id) }}">Attendance</a>{% endif %}
+      </div>
+    </div></div></div>
+  {% else %}
+    <div class="col-12"><p class="text-muted">You have not created any course this semester yet.</p></div>
+  {% endfor %}
+  </div>
+
+  {% if earlier %}
+  <div class="card border-primary mt-3 mb-3"><div class="card-body">
+    <h2 class="h6 mb-1">Your courses from earlier semesters</h2>
+    <p class="small text-muted">Bring them into {{ active_semester.label }}. Their old students and attendance stay in Records; you will generate fresh course codes for this semester.</p>
+    <form method="POST" action="{{ url_for('offerings.repeat_all') }}" class="mb-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-primary btn-sm"><i class="fas fa-redo"></i> Bring all {{ earlier|length }} back</button>
+    </form>
+    <div class="d-flex flex-wrap gap-2">
+      {% for c in earlier %}
+      <form method="POST" action="{{ url_for('offerings.new_offering') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="course_id" value="{{ c.id }}">
+        <button class="btn btn-outline-primary btn-sm">{{ c.course_code }}</button></form>
+      {% endfor %}
+    </div>
+  </div></div>
+  {% endif %}
+
+  {% if other %}
+  <h2 class="h5 mt-3">Previous semesters</h2>
+  <p class="small text-muted">Their attendance is kept safely in <a href="{{ url_for('records.index') }}">Records</a>.</p>
+  <div class="table-responsive"><table class="table table-sm align-middle">
+    <thead><tr><th>Course</th><th>Semester</th><th>Status</th><th></th></tr></thead>
+    <tbody>{% for o in other %}
+      <tr><td>{{ o.course.course_code }} <span class="text-muted small">{{ o.course.course_name }}</span></td><td>{{ o.semester.label }}</td>
+          <td>{{ status_badge(o.status) }}</td><td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('courses.view_offering', offering_id=o.id) }}">View</a></td></tr>
+    {% endfor %}</tbody></table></div>
+  {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function copyCode(id, btn) {
+  const code = document.getElementById(id).textContent.trim();
+  (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(
+    () => { btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy', 1500); },
+    () => window.prompt('Copy this code:', code));
+}
+</script>
 {% endblock %}

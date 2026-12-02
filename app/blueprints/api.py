@@ -4,18 +4,19 @@ from flask import Blueprint, request, jsonify, session, current_app
 
 from ..decorators import login_required
 from ..extensions import db
-from ..models import User, Course, CourseEnrollment, AttendanceSession, CourseAttendanceRecord
+from ..models import CourseOffering, StudentCourseRegistration, AttendanceSession, CourseAttendanceRecord
+from ..services import academic
 from ..timeutil import today_local
 
 api_bp = Blueprint('api', __name__)
 
 
-def _teacher_may_view(course):
-    """Teachers may only look at their own courses; admins at any."""
+def _may_view(offering):
+    """Admins see everything; a lecturer only their own offerings."""
     role = session.get('user_role')
     if role == 'admin':
         return True
-    return role == 'teacher' and course.teacher_id == session.get('user_id')
+    return role == 'teacher' and offering.lecturer_id == session.get('user_id')
 
 
 @api_bp.route('/api/student/attendance-stats')
@@ -26,15 +27,15 @@ def api_student_attendance_stats():
             return jsonify({'error': 'Access denied'}), 403
 
         user_id = session['user_id']
-        course_id = request.args.get('course', type=int)
+        offering_id = request.args.get('course', type=int)     # an OFFERING id (name kept for the page's JS)
 
-        enrollments = CourseEnrollment.query.filter_by(student_id=user_id, status='active').all()
-        course_ids = [e.course_id for e in enrollments if not course_id or e.course_id == course_id]
+        regs = StudentCourseRegistration.query.filter_by(student_id=user_id, approval_status='approved').all()
+        offering_ids = [r.course_offering_id for r in regs if not offering_id or r.course_offering_id == offering_id]
 
         all_sessions = []
-        if course_ids:
+        if offering_ids:
             all_sessions = AttendanceSession.query.filter(
-                AttendanceSession.course_id.in_(course_ids)
+                AttendanceSession.course_offering_id.in_(offering_ids)
             ).all()
 
         # ONE query for everything this student attended (the old code ran one
@@ -111,24 +112,20 @@ def api_student_attendance_stats():
         return jsonify({'error': 'Error loading attendance stats'}), 500
 
 
-@api_bp.route('/api/courses/<int:course_id>/active-sessions')
+@api_bp.route('/api/offerings/<int:offering_id>/active-sessions')
 @login_required
-def api_active_sessions(course_id):
+def api_active_sessions(offering_id):
     try:
-        course = Course.query.get_or_404(course_id)
+        offering = db.get_or_404(CourseOffering, offering_id)
 
         if session.get('user_role') == 'student':
-            enrollment = CourseEnrollment.query.filter_by(
-                student_id=session['user_id'],
-                course_id=course_id
-            ).first()
-            if not enrollment:
-                return jsonify({'error': 'Not enrolled in this course'}), 403
-        elif not _teacher_may_view(course):
+            if not academic.is_registered_and_approved(session['user_id'], offering_id):
+                return jsonify({'error': 'Not registered for this course'}), 403
+        elif not _may_view(offering):
             return jsonify({'error': 'Access denied'}), 403
 
         sessions = AttendanceSession.query.filter_by(
-            course_id=course_id,
+            course_offering_id=offering_id,
             status='active'
         ).order_by(AttendanceSession.session_date.desc()).all()
 
@@ -151,22 +148,23 @@ def api_active_sessions(course_id):
 @login_required
 def api_session_details(session_id):
     try:
-        session_obj = AttendanceSession.query.get_or_404(session_id)
-        course = Course.query.get(session_obj.course_id)
+        session_obj = db.get_or_404(AttendanceSession, session_id)
+        offering = session_obj.offering
+        if offering is None:
+            return jsonify({'error': 'Session has no course offering'}), 404
+        course = offering.course
 
         if session.get('user_role') == 'student':
-            enrollment = CourseEnrollment.query.filter_by(
-                student_id=session['user_id'],
-                course_id=course.id
-            ).first()
-            if not enrollment:
-                return jsonify({'error': 'Not enrolled'}), 403
-        elif not _teacher_may_view(course):
+            if not academic.is_registered_and_approved(session['user_id'], offering.id):
+                return jsonify({'error': 'Not registered'}), 403
+        elif not _may_view(offering):
             return jsonify({'error': 'Access denied'}), 403
 
         return jsonify({
             'id': session_obj.id,
             'course_id': course.id,
+            'course_offering_id': offering.id,
+            'semester': offering.semester.label,
             'course_code': course.course_code,
             'session_date': session_obj.session_date.isoformat() if session_obj.session_date else None,
             'session_time': session_obj.session_time.strftime('%H:%M:%S') if session_obj.session_time else None,
@@ -177,4 +175,4 @@ def api_session_details(session_id):
         })
     except Exception:
         current_app.logger.exception("Error in api_session_details")
-        return jsonify({'error': 'Error loading session details'}), 500
+        return jsonify({'error': 'Error loading session'}), 500

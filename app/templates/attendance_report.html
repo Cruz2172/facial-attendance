@@ -100,7 +100,7 @@
                 <option value="">All Courses</option>
                 {% for c in all_courses %}
                     <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>
-                        {{ c.course_code }} - {{ c.course_name }}
+                        {{ c.course_code }} - {{ c.course_name }} ({{ c.semester.label }})
                     </option>
                 {% endfor %}
             </select>
@@ -127,16 +127,16 @@
                         {{ entry.course.course_code }} - {{ entry.course.course_name }}
                     </h5>
                     <small class="text-muted">
-                        <i class="fas fa-chalkboard-teacher me-1"></i>{{ entry.course.get_teacher_name() }}
+                        <i class="fas fa-chalkboard-teacher me-1"></i>{{ entry.offering.lecturer.fullname }} &middot; {{ entry.offering.semester.label }}
                         <span class="ms-3"><i class="fas fa-calendar-check me-1"></i>{{ entry.total_sessions }} session(s) held</span>
                         <span class="ms-3"><i class="fas fa-users me-1"></i>{{ entry.students|length }} student(s)</span>
                     </small>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="{{ url_for('courses.print_attendance_report', course_id=entry.course.id) }}" class="btn btn-sm btn-outline-secondary" target="_blank">
+                    <a href="{{ url_for('courses.print_attendance_report', offering_id=entry.offering.id) }}" class="btn btn-sm btn-outline-secondary" target="_blank">
                         <i class="fas fa-print me-1"></i>Print / Export
                     </a>
-                    <a href="{{ url_for('courses.view_course', course_id=entry.course.id) }}" class="btn btn-sm btn-outline-primary">
+                    <a href="{{ url_for('courses.view_offering', offering_id=entry.offering.id) }}" class="btn btn-sm btn-outline-primary">
                         <i class="fas fa-eye me-1"></i>View Course
                     </a>
                 </div>

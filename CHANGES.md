@@ -1,3 +1,22 @@
+# Academic sessions, semesters and course offerings (latest)
+
+See **UPGRADE_ACADEMIC.md** for the architecture, migration steps (back up first, then
+`python run.py init-db`, then `python run.py verify-academic`) and test commands.
+
+* New: academic sessions, semesters, official catalogue, lecturer assignments,
+  semester-specific offerings, registration types (regular/carryover/resit/deferred),
+  approval, link expiry/revocation, audit-logged corrections.
+* Lecturers create their own courses; the administrator starts each new semester (one form) and gets a student link for it.
+* New Records area: attendance by semester (collapsed), per-student percentage/missed, search by name or registration number.
+* One class code per lecturer registers a student for all that lecturer's courses (once only); a separate Carryover menu takes the code of a single course.
+* Changed: registration links belong to one offering; attendance belongs to an offering;
+  the roster is "approved registrations of the offering".
+* Replaced: the destructive "restart/restore semester" and all "delete all" operations
+  (history is now closed/archived with status flags, never wiped). The old `semesters`
+  table was renamed `semester_archives` and stays viewable (Admin -> Legacy Archives).
+
+---
+
 # What changed and why
 
 Every item maps to a problem found when reading the original code. Files marked **(new)** were added.

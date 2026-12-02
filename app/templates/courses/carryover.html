@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Carryover courses{% endblock %}
+{% block content %}
+<div class="container mt-4" style="max-width: 760px;">
+  <h1 class="h3 mb-1"><i class="fas fa-redo text-primary"></i> Carryover courses</h1>
+  <p class="text-muted">A carryover is a course you still owe from before.</p>
+
+  <div class="card mb-4"><div class="card-body">
+    <ol class="small text-muted ps-3">
+      <li>Go to the lecturer who teaches that course this semester.</li>
+      <li>Ask for the <strong>carryover code of that particular course</strong>.</li>
+      <li>Enter it here. The course is added as a carryover.</li>
+    </ol>
+    <form method="POST" action="{{ url_for('courses.carryover') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="input-group input-group-lg">
+        <input type="text" class="form-control text-uppercase" name="token_code" required autocomplete="off" placeholder="Course code" autofocus>
+        <button class="btn btn-primary"><i class="fas fa-redo"></i> Register carryover</button>
+      </div>
+    </form>
+    <p class="small text-muted mt-2 mb-0">A course you are already registered for cannot be registered again. Your academic level does not change. If the course is above your level, your lecturer is asked to confirm it.</p>
+  </div></div>
+
+  <div class="card">
+    <div class="card-header fw-bold">Your carryover courses</div>
+    {% if my_regs %}
+    <ul class="list-group list-group-flush">
+      {% for r in my_regs %}
+      <li class="list-group-item d-flex justify-content-between align-items-center">
+        <span><strong>{{ r.offering.course.course_code }}</strong> <span class="text-muted small">{{ r.offering.course.course_name }} &middot; {{ r.offering.semester.label }}</span></span>
+        <span class="badge bg-{{ 'success' if r.approval_status == 'approved' else 'warning' if r.approval_status == 'pending' else 'secondary' }}">{{ r.approval_status|capitalize }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="card-body text-muted">No carryover courses yet.</div>{% endif %}
+  </div>
+  <p class="mt-3"><a href="{{ url_for('courses.enroll_with_token') }}">&larr; Back to Add courses</a></p>
+</div>
+{% endblock %}

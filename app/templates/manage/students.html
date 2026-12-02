@@ -14,10 +14,6 @@
             <a href="{{ url_for('manage.teachers_page') }}" class="btn btn-outline-secondary">
                 <i class="fas fa-chalkboard-teacher me-1"></i>Teachers
             </a>
-            <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteAllStudents"
-                    {% if not rows %}disabled{% endif %}>
-                <i class="fas fa-trash me-1"></i>Delete All Students
-            </button>
         </div>
     </div>
 
@@ -41,7 +37,15 @@
                             <td>{{ r.student_id or '—' }}</td>
                             <td>{{ r.user.email }}</td>
                             <td>{{ r.course or '—' }}</td>
-                            <td>{{ r.level or '—' }}</td>
+                            <td>
+                                {% if r.face_enrolled %}
+                                <form method="POST" action="{{ url_for('manage.set_student_level', user_id=r.user.id) }}" class="d-flex gap-1">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input name="level" value="{{ r.level or '' }}" class="form-control form-control-sm" style="width:70px" maxlength="20" title="Changed only by you, never automatically">
+                                    <button class="btn btn-sm btn-outline-secondary" title="Save level">Save</button>
+                                </form>
+                                {% else %}—{% endif %}
+                            </td>
                             <td>
                                 {% if r.face_enrolled %}<span class="badge bg-success">Enrolled</span>
                                 {% else %}<span class="badge bg-secondary">Not yet</span>{% endif %}
@@ -50,7 +54,7 @@
                             <td><small>{{ r.user.created_at|localfmt('%Y-%m-%d') }}</small></td>
                             <td class="text-end">
                                 {{ delete_button(url_for('manage.delete_one_student', user_id=r.user.id),
-                                    'Delete ' ~ r.user.fullname ~ '? This removes their account, enrolments, attendance and face data permanently.') }}
+                                    'Delete ' ~ r.user.fullname ~ '? This removes their account, registrations, attendance and face data permanently.') }}
                             </td>
                         </tr>
                         {% endfor %}
@@ -67,7 +71,4 @@
     </div>
 </div>
 
-{{ confirm_modal('deleteAllStudents', 'Delete all students?',
-    'This permanently deletes every student account (' ~ rows|length ~ ') with their course enrolments, attendance records and stored face data. Teachers and courses are not touched. To keep a copy of attendance, restart the semester first: that saves it to the archive.',
-    url_for('manage.delete_all_students'), 'DELETE', 'Delete all students') }}
 {% endblock %}

@@ -224,7 +224,7 @@
                                     <i class="fas fa-circle me-1"></i> No Active Session
                                 </span>
                                 {% if user.role in ('teacher', 'admin') %}
-                                <a href="{{ url_for('courses.start_attendance_session', course_id=selected_course.id) }}"
+                                <a href="{{ url_for('courses.start_attendance_session', offering_id=selected_course.id) }}"
                                    class="btn btn-success btn-sm ms-2">
                                     <i class="fas fa-play me-1"></i> Start Session
                                 </a>
@@ -356,7 +356,7 @@
                             Start a session for {{ selected_course.course_code }}, then come back here to
                             scan your class.
                         </p>
-                        <a href="{{ url_for('courses.start_attendance_session', course_id=selected_course.id) }}"
+                        <a href="{{ url_for('courses.start_attendance_session', offering_id=selected_course.id) }}"
                            class="btn btn-success mt-2">
                             <i class="fas fa-play me-2"></i> Start Session
                         </a>

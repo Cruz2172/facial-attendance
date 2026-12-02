@@ -5,7 +5,7 @@ from sqlalchemy import func, or_
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from ..extensions import db, limiter
-from ..models import User, InviteCode, Course, CourseEnrollment
+from ..models import User, InviteCode
 from ..timeutil import utcnow
 
 auth_bp = Blueprint('auth', __name__)
@@ -15,6 +15,11 @@ EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 # Verified against when the e-mail is unknown, so "no such user" and "wrong
 # password" take the same time (prevents account enumeration by timing).
 _DUMMY_HASH = generate_password_hash('not-a-real-password')
+
+
+def _is_local_path(value):
+    """Only ever redirect to a path on this site (never an external URL)."""
+    return isinstance(value, str) and value.startswith('/') and not value.startswith('//') and '\\' not in value
 
 
 def _normalise_email(value):
@@ -64,7 +69,7 @@ def register():
             role = 'student'
             is_approved = False
             invite_obj = None
-            teacher_courses = []
+            is_teacher_link = False
 
             if invite_code:
                 invite_obj = InviteCode.query.filter_by(code=invite_code).first()
@@ -88,19 +93,11 @@ def register():
                     role = 'student'
                     is_approved = True
 
-                    teacher = User.query.get(invite_obj.created_by)
-                    if teacher:
-                        teacher_courses = Course.query.filter_by(
-                            teacher_id=teacher.id,
-                            is_active=True
-                        ).all()
-
-                        if not teacher_courses:
-                            flash('This teacher has no active courses at the moment.', 'warning')
-                            return redirect(url_for('auth.register'))
-                    else:
+                    teacher = db.session.get(User, invite_obj.created_by)
+                    if not teacher:
                         flash('Invalid invite code! Teacher not found.', 'danger')
                         return redirect(url_for('auth.register'))
+                    is_teacher_link = True
                 else:
                     role = invite_obj.role
                     is_approved = True if role in ('admin', 'teacher') else False
@@ -139,33 +136,9 @@ def register():
                 invite_obj.used_by = new_user.id
                 db.session.commit()
 
-            if teacher_courses:
-                enrolled_count = 0
-                for course in teacher_courses:
-                    try:
-                        existing_enrollment = CourseEnrollment.query.filter_by(
-                            student_id=new_user.id,
-                            course_id=course.id
-                        ).first()
-
-                        if not existing_enrollment:
-                            enrollment = CourseEnrollment(
-                                student_id=new_user.id,
-                                course_id=course.id,
-                                enrolled_at=utcnow(),
-                                status='active'
-                            )
-                            db.session.add(enrollment)
-                            enrolled_count += 1
-                    except Exception:
-                        current_app.logger.exception(f"Error enrolling student in course {course.id}")
-
-                db.session.commit()
-
-                if enrolled_count > 0:
-                    flash(f'✅ Registration successful! You have been automatically enrolled in {enrolled_count} course(s).', 'success')
-                else:
-                    flash('✅ Registration successful!', 'success')
+            if is_teacher_link:
+                flash('✅ Registration successful! Log in, enroll your face, then add the course codes '
+                      'your lecturers give you.', 'success')
 
             elif is_approved:
                 flash(f'✅ Registration successful! You can login as {role}.', 'success')
@@ -181,7 +154,21 @@ def register():
             return redirect(url_for('auth.register'))
 
     invite_code = request.args.get('code', '')
-    return render_template('register.html', invite_code=invite_code)
+    semester_link = False
+
+    # The administrator's semester link: students who already have an account skip sign-up
+    # and go straight to adding their course codes; everyone else signs up, logs in, then lands there.
+    if invite_code:
+        invite = InviteCode.query.filter_by(code=invite_code).first()
+        if invite is not None and invite.semester_id is not None:
+            add_courses = url_for('courses.enroll_with_token')
+            if session.get('user_id') and session.get('user_role') == 'student':
+                if invite.is_valid():
+                    return redirect(add_courses)
+            elif invite.is_valid():
+                session['after_login'] = add_courses
+                semester_link = True
+    return render_template('register.html', invite_code=invite_code, semester_link=semester_link)
 
 
 def _login_account_key():
@@ -211,6 +198,8 @@ def login():
                     flash('Your account is pending approval. Please contact an administrator.', 'warning')
                     return redirect(url_for('auth.login'))
 
+                # A registration link opened while logged out brings the student back to it.
+                after_login = session.get('after_login')
                 session.clear()          # drop any pre-login session data (session fixation)
                 session.permanent = True
                 session['user_id'] = user.id
@@ -219,6 +208,8 @@ def login():
                 session['user_role'] = user.role
 
                 flash('Login successful!', 'success')
+                if after_login and user.role == 'student' and _is_local_path(after_login):
+                    return redirect(after_login)
                 return redirect(url_for('main.dashboard'))
 
             flash('Invalid email or password!', 'danger')

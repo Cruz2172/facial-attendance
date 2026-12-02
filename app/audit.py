@@ -1,4 +1,4 @@
-from flask import current_app, session
+from flask import current_app, has_request_context, session
 
 from .extensions import db
 from .models import AuditLog
@@ -12,7 +12,8 @@ def audit(action, target_type=None, target_id=None, details=None):
     ``db.session.commit()`` afterwards as usual. It is also written to the
     application log so it survives even if the database is later pruned.
     """
-    user_id = session.get('user_id')
+    # Scripts and migrations run outside a request: record them as the system (no user).
+    user_id = session.get('user_id') if has_request_context() else None
     target_id = None if target_id is None else str(target_id)[:60]
     details = (details or '')[:2000]
     current_app.logger.info('AUDIT action=%s user=%s target=%s:%s %s',

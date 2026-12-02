@@ -114,6 +114,9 @@ def create_app(config_class=Config):
     from .blueprints.teacher import teacher_bp
     from .blueprints.admin import admin_bp
     from .blueprints.manage import manage_bp
+    from .blueprints.academic import academic_bp
+    from .blueprints.offerings import offerings_bp
+    from .blueprints.records import records_bp
     from .blueprints.courses import courses_bp
     from .blueprints.api import api_bp
     from .blueprints.legacy import legacy_bp
@@ -124,6 +127,9 @@ def create_app(config_class=Config):
     app.register_blueprint(teacher_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(manage_bp)
+    app.register_blueprint(academic_bp)
+    app.register_blueprint(offerings_bp)
+    app.register_blueprint(records_bp)
     app.register_blueprint(courses_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(legacy_bp)

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ offering.course.course_code }} records{% endblock %}
+{% block content %}
+<div class="container mt-4" style="max-width: 900px;">
+  <a href="{{ url_for('records.index') }}" class="small"><i class="fas fa-arrow-left"></i> All records</a>
+  <div class="d-flex flex-wrap justify-content-between align-items-start mt-2 mb-3">
+    <div>
+      <h1 class="h4 mb-0">{{ offering.course.course_code }} &middot; {{ offering.course.course_name }}</h1>
+      <div class="text-muted small">{{ offering.semester.label }} &middot; {{ offering.lecturer.fullname }} &middot; {{ total_sessions }} session{{ '' if total_sessions == 1 else 's' }}</div>
+    </div>
+    <button class="btn btn-outline-secondary btn-sm" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+  </div>
+
+  <input class="form-control mb-3 d-print-none" id="filter" placeholder="Filter this list by name or registration number">
+  <div class="card"><div class="table-responsive">
+    <table class="table table-sm align-middle mb-0" id="rows">
+      <thead><tr><th>Name</th><th>Reg. number</th><th>Type</th><th class="text-end">Attended</th><th class="text-end">Missed</th><th style="min-width:160px">Attendance</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><a href="{{ url_for('records.student', user_id=r.user_id) }}">{{ r.name }}</a></td>
+          <td>{{ r.reg_no }}</td>
+          <td class="small text-muted">{{ r.type|capitalize }}</td>
+          <td class="text-end">{{ r.attended }}/{{ r.total }}</td>
+          <td class="text-end {{ 'text-danger fw-bold' if r.missed > 0 and r.percentage < 75 else '' }}">{{ r.missed }}</td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="progress flex-grow-1" style="height:8px;"><div class="progress-bar {{ 'bg-success' if r.percentage >= 75 else 'bg-warning' if r.percentage >= 50 else 'bg-danger' }}" style="width: {{ r.percentage }}%"></div></div>
+              <span class="small" style="width:48px">{{ r.percentage }}%</span>
+            </div>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="6" class="text-muted p-3">No approved students in this course.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.getElementById('filter').addEventListener('input', function () {
+  const q = this.value.toLowerCase();
+  document.querySelectorAll('#rows tbody tr').forEach(tr => { tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+});
+</script>
+{% endblock %}

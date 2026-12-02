@@ -105,460 +105,221 @@
 {% endblock %}
 
 {% block content %}
+{% from "academic/_status.html" import status_badge %}
+{% set can_write = offering.is_teaching_open %}
 <div class="row">
-    <div class="col-12">
-        <!-- Course Header -->
-        <div class="course-header">
-            <div class="d-flex justify-content-between align-items-start">
-                <div>
-                    <div class="course-code">{{ course.course_code }}</div>
-                    <h2>{{ course.course_name }}</h2>
-                    <p class="mb-0">
-                        <i class="fas fa-chalkboard-teacher"></i> 
-                        {{ course.get_teacher_name() }}
-                        <span class="ms-3">
-                            <i class="fas fa-calendar-alt"></i> 
-                            {{ course.schedule or 'Schedule TBA' }}
-                        </span>
-                    </p>
-                </div>
-                <div>
-                    {% if course.concluded_at %}
-                    <span class="badge bg-dark"><i class="fas fa-flag-checkered"></i> Concluded {{ course.concluded_at|localfmt('%Y-%m-%d') }}</span>
-                    {% else %}
-                    <span class="badge bg-{{ 'success' if course.is_active else 'danger' }}">
-                        {{ 'Active' if course.is_active else 'Inactive' }}
-                    </span>
-                    {% endif %}
-                </div>
+<div class="col-12">
+    <div class="course-header">
+        <div class="d-flex justify-content-between align-items-start flex-wrap">
+            <div>
+                <div class="course-code">{{ course.course_code }}</div>
+                <h2>{{ course.course_name }}</h2>
+                <p class="mb-0">
+                    <i class="fas fa-chalkboard-teacher"></i> {{ offering.lecturer.fullname }}
+                    <span class="ms-3"><i class="fas fa-calendar-alt"></i> {{ offering.semester.label }}</span>
+                    {% if course.academic_level %}<span class="ms-3">Level {{ course.academic_level }}</span>{% endif %}
+                    {% if course.credit_units is not none %}<span class="ms-3">{{ course.credit_units }} unit(s)</span>{% endif %}
+                </p>
             </div>
-            {% if course.description %}
-            <p class="mt-3 mb-0"><strong>Description:</strong> {{ course.description }}</p>
-            {% endif %}
-        </div>
-
-        <!-- Flash Messages -->
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="alert alert-{{ 'danger' if category == 'error' else 'success' if category == 'success' else 'warning' }} alert-dismissible fade show">
-                        {{ message }}
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
-
-        <!-- Statistics -->
-        <div class="row mb-4">
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <div class="number">{{ enrolled_students|length }}</div>
-                    <div class="label">Enrolled Students</div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <div class="number">{{ sessions|length }}</div>
-                    <div class="label">Total Sessions</div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <div class="number">{{ pending_requests|length }}</div>
-                    <div class="label">Pending Requests</div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <div class="number">{{ enrollment_tokens|length }}</div>
-                    <div class="label">Active Tokens</div>
-                </div>
+            <div class="mt-2">
+                {{ status_badge(offering.status) }}
+                {% if offering.requires_approval %}<span class="badge bg-info">Approval required</span>{% endif %}
             </div>
         </div>
+    </div>
 
-        <!-- Teacher Actions -->
-        {% if session.user_role in ['teacher', 'admin'] %}
-        <div class="card mb-4">
+    {% if can_write %}
+    <div class="card border-primary mb-3"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <div class="small text-muted">Carryover code for this course &mdash; give it only to a student who is carrying <strong>{{ course.course_code }}</strong> over. (Your class code, on My Courses, registers students for all your courses.)</div>
+            {% if current_code %}
+            <div class="fs-2 fw-bold" style="font-family: monospace; letter-spacing: 6px;" id="courseCode">{{ current_code.token_code }}</div>
+            <div class="small text-muted">The student enters it under <em>Carryover</em>. Used {{ current_code.used_count }} time(s)
+                &middot; valid until {{ (current_code.expires_at|localtime).strftime('%Y-%m-%d') }}</div>
+            {% else %}
+            <div class="text-muted">No valid code right now.</div>
+            {% endif %}
+        </div>
+        <div class="d-flex gap-2">
+            {% if current_code %}<button class="btn btn-outline-primary" type="button" onclick="copyCourseCode()"><i class="fas fa-copy"></i> Copy code</button>{% endif %}
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#generateTokenModal"><i class="fas fa-plus"></i> New code</button>
+        </div>
+    </div></div>
+    {% endif %}
+
+    {% if not can_write %}
+    <div class="alert alert-secondary">
+        <i class="fas fa-lock"></i> This offering is <strong>{{ offering.status }}</strong>
+        {% if offering.semester.status != 'active' %}(semester {{ offering.semester.status }}){% endif %}.
+        Registrations and attendance are kept and can be viewed, but nothing new can be added.
+    </div>
+    {% endif %}
+
+    <div class="row mb-3 text-center">
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="number h3 mb-0">{{ enrolled_students|length }}</div>Registered</div></div></div>
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="number h3 mb-0">{{ pending_registrations|length }}</div>Pending approval</div></div></div>
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="number h3 mb-0">{{ sessions|length }}</div>Sessions</div></div></div>
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="number h3 mb-0">{{ links|length }}</div>Links</div></div></div>
+    </div>
+
+    <div class="card mb-4"><div class="card-body d-flex flex-wrap gap-2">
+        {% if can_write %}
+        <a href="{{ url_for('courses.start_attendance_session', offering_id=offering.id) }}" class="btn btn-success"><i class="fas fa-play"></i> Start attendance session</a>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#generateTokenModal"><i class="fas fa-link"></i> Generate another course code</button>
+        <a href="{{ url_for('offerings.offering_settings', offering_id=offering.id) }}" class="btn btn-outline-secondary"><i class="fas fa-sliders-h"></i> Registration settings</a>
+        {% endif %}
+        <a href="{{ url_for('courses.print_attendance_report', offering_id=offering.id) }}" class="btn btn-outline-secondary" target="_blank"><i class="fas fa-print"></i> Printable report</a>
+        <a href="{{ url_for('teacher.manage_enrollment_requests') }}" class="btn btn-warning"><i class="fas fa-user-check"></i> Requests
+            {% if pending_registrations|length > 0 %}<span class="badge bg-dark">{{ pending_registrations|length }}</span>{% endif %}</a>
+        {% if offering.status == 'open' %}
+        <form method="POST" action="{{ url_for('courses.end_course_semester', offering_id=offering.id) }}" class="d-inline"
+              onsubmit="return confirm('Conclude {{ course.course_code }}? This closes any open attendance session and stops new sessions and registrations. Records are kept. The administrator is told you have concluded.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-outline-dark"><i class="fas fa-flag-checkered"></i> End semester for this course</button>
+        </form>
+        {% endif %}
+    </div></div>
+
+    <div class="row">
+    <div class="col-md-6">
+        {% if pending_registrations %}
+        <div class="card mb-4 border-warning">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-clock"></i> Waiting for approval</h5></div>
             <div class="card-body">
-                <h5><i class="fas fa-tools"></i> Teacher Actions</h5>
-                <div class="action-buttons">
-                    {% if not course.concluded_at %}
-                    <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" class="btn btn-success">
-                        <i class="fas fa-play"></i> Start Attendance Session
-                    </a>
-                    {% endif %}
-                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#generateTokenModal">
-                        <i class="fas fa-key"></i> Generate Enrollment Token
-                    </button>
-                    <a href="{{ url_for('teacher.manage_enrollment_requests') }}" class="btn btn-warning">
-                        <i class="fas fa-user-plus"></i> Manage Requests
-                        {% if pending_requests|length > 0 %}
-                        <span class="badge bg-dark">{{ pending_requests|length }}</span>
-                        {% endif %}
-                    </a>
-                    {% if course.concluded_at %}
-                    <span class="btn btn-outline-dark disabled">
-                        <i class="fas fa-flag-checkered"></i> Semester ended {{ course.concluded_at|localfmt('%Y-%m-%d %H:%M') }}
-                    </span>
-                    {% else %}
-                    <form method="POST" action="{{ url_for('courses.end_course_semester', course_id=course.id) }}" class="d-inline"
-                          onsubmit="return confirm('End the semester for {{ course.course_code }}? This closes any open attendance session, stops new sessions and enrolments, and tells the administrator you have concluded with the students.')">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-dark">
-                            <i class="fas fa-flag-checkered"></i> End Semester
-                        </button>
-                    </form>
+            {% for reg in pending_registrations %}
+                {% set stu = users_by_id.get(reg.student_id) %}
+                <div class="pending-request-item">
+                    <strong>{{ stu.fullname if stu else reg.student_id }}</strong>
+                    <span class="badge bg-secondary">{{ reg.registration_type|capitalize }}</span>
+                    {% if reg.remarks %}<div class="small text-muted">{{ reg.remarks }}</div>{% endif %}
+                    {% if can_write or session.user_role == 'admin' %}
+                    <div class="mt-2 d-flex gap-2">
+                        <form method="POST" action="{{ url_for('teacher.approve_enrollment_request', request_id=reg.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-success btn-sm">Approve</button></form>
+                        <form method="POST" action="{{ url_for('teacher.reject_enrollment_request', request_id=reg.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-danger btn-sm">Reject</button></form>
+                    </div>
                     {% endif %}
                 </div>
+            {% endfor %}
             </div>
         </div>
         {% endif %}
 
-        <div class="row">
-            <!-- Left Column -->
-            <div class="col-md-6">
-                <!-- Enrolled Students -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="fas fa-users"></i> Enrolled Students</h5>
+        <div class="card mb-4">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-users"></i> Registered students</h5></div>
+            <div class="card-body">
+            {% if enrolled_students %}
+                <div class="student-list">
+                {% for student in enrolled_students %}
+                    {% set att = student_attendance.get(student.id) %}
+                    <div class="student-item">
+                        <div><strong>{{ student.fullname }}</strong>
+                            <span class="badge bg-light text-dark border">{{ registrations[student.id].registration_type|capitalize }}</span>
+                            <span class="text-muted ms-2 small">{{ student.email }}</span></div>
+                        {% if att and att.total > 0 %}
+                            <span class="badge bg-{{ attendance_badge_class(att.percentage) }} attendance-badge"
+                                  title="{{ att.attended }} of {{ att.total }} sessions attended">{{ att.percentage }}% ({{ att.attended }}/{{ att.total }})</span>
+                        {% else %}<span class="badge bg-secondary attendance-badge">No sessions yet</span>{% endif %}
                     </div>
-                    <div class="card-body">
-                        {% if enrolled_students %}
-                        <div class="student-list">
-                            {% for student in enrolled_students %}
-                            <div class="student-item">
-                                <div>
-                                    <strong>{{ student.fullname }}</strong>
-                                    <span class="text-muted ms-2 small">{{ student.email }}</span>
-                                </div>
-                                {% set att = student_attendance.get(student.id) if student_attendance else None %}
-                                {% if att and att.total > 0 %}
-                                    <span class="badge bg-{{ attendance_badge_class(att.percentage) }} attendance-badge"
-                                          title="{{ att.attended }} of {{ att.total }} sessions attended">
-                                        {{ att.percentage }}% ({{ att.attended }}/{{ att.total }})
-                                    </span>
-                                {% else %}
-                                    <span class="badge bg-secondary attendance-badge">No sessions yet</span>
-                                {% endif %}
-                            </div>
-                            {% endfor %}
-                        </div>
-                        {% else %}
-                        <p class="text-muted text-center my-3">No students enrolled yet.</p>
-                        {% endif %}
-                    </div>
+                {% endfor %}
                 </div>
-
-                <!-- Pending Requests (Teacher Only) -->
-                {% if session.user_role in ['teacher', 'admin'] and pending_requests %}
-                <div class="card mb-4">
-                    <div class="card-header bg-warning">
-                        <h5 class="mb-0"><i class="fas fa-clock"></i> Pending Enrollment Requests</h5>
-                    </div>
-                    <div class="card-body">
-                        {% for request in pending_requests %}
-                        <div class="pending-request-item">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <strong>{{ request.student.fullname }}</strong>
-                                    <span class="text-muted ms-2 small">{{ request.student.email }}</span>
-                                    <br>
-                                    <small class="text-muted">
-                                        Requested: {{ (request.requested_at|localtime).strftime('%Y-%m-%d %H:%M') }}
-                                    </small>
-                                </div>
-                                <div>
-                                    <form method="POST" action="{{ url_for('teacher.approve_enrollment_request', request_id=request.id) }}" class="d-inline">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <button type="submit" class="btn btn-success btn-sm">
-                                            <i class="fas fa-check"></i> Approve
-                                        </button>
-                                    </form>
-                                    <button class="btn btn-danger btn-sm" data-bs-toggle="modal" 
-                                            data-bs-target="#rejectModal{{ request.id }}">
-                                        <i class="fas fa-times"></i> Reject
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Reject Modal -->
-                        <div class="modal fade" id="rejectModal{{ request.id }}" tabindex="-1">
-                            <div class="modal-dialog">
-                                <div class="modal-content">
-                                    <form method="POST" action="{{ url_for('teacher.reject_enrollment_request', request_id=request.id) }}">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <div class="modal-header">
-                                            <h5 class="modal-title">Reject Enrollment Request</h5>
-                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                        </div>
-                                        <div class="modal-body">
-                                            <p>Are you sure you want to reject <strong>{{ request.student.fullname }}</strong>'s enrollment request?</p>
-                                            <div class="mb-3">
-                                                <label for="remarks{{ request.id }}" class="form-label">Reason (Optional)</label>
-                                                <textarea class="form-control" id="remarks{{ request.id }}" 
-                                                          name="remarks" rows="2" 
-                                                          placeholder="Enter reason for rejection..."></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="modal-footer">
-                                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                            <button type="submit" class="btn btn-danger">Reject</button>
-                                        </div>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
-                <!-- Active Tokens -->
-                {% if enrollment_tokens %}
-                <div class="card mb-4">
-                    <div class="card-header bg-primary text-white">
-                        <h5 class="mb-0"><i class="fas fa-key"></i> Active Enrollment Tokens</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="token-list">
-                            {% for token in enrollment_tokens %}
-                            <div class="token-item">
-                                <div>
-                                    <div class="token-code">{{ token.token_code }}</div>
-                                    <div class="token-uses">
-                                        Uses: {{ token.used_count }}/{{ token.max_uses if token.max_uses != -1 else '∞' }}
-                                        <span class="ms-2">
-                                            Expires: {{ (token.expires_at|localtime).strftime('%Y-%m-%d') }}
-                                        </span>
-                                    </div>
-                                </div>
-                                <button class="btn btn-sm btn-outline-primary copy-token-btn" 
-                                        data-token="{{ token.token_code }}"
-                                        data-course="{{ course.course_code }}">
-                                    <i class="fas fa-copy"></i> Copy Link
-                                </button>
-                            </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-                {% endif %}
-            </div>
-
-            <!-- Right Column -->
-            <div class="col-md-6">
-                <!-- Attendance Sessions -->
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="fas fa-calendar-check"></i> Attendance Sessions</h5>
-                    </div>
-                    <div class="card-body">
-                        {% if sessions %}
-                            {% for session in sessions %}
-                            <div class="card session-card {{ session.status }} mb-3" 
-                                 onclick="location.href='{{ url_for('courses.view_session', session_id=session.id) }}'">
-                                <div class="card-body">
-                                    <div class="d-flex justify-content-between align-items-start">
-                                        <div>
-                                            <h6 class="mb-1">
-                                                {{ session.topic or 'Regular Class' }}
-                                                <span class="badge bg-{{ 'success' if session.status == 'active' else 'secondary' }}">
-                                                    {{ session.status.upper() }}
-                                                </span>
-                                            </h6>
-                                            <div class="text-muted small">
-                                                <i class="fas fa-calendar-alt"></i> 
-                                                {{ session.session_date.strftime('%Y-%m-%d') }}
-                                                <span class="ms-2">
-                                                    <i class="fas fa-clock"></i> 
-                                                    {{ session.session_time.strftime('%H:%M') }}
-                                                </span>
-                                                <span class="ms-2">
-                                                    <i class="fas fa-users"></i> 
-                                                    {{ session.get_present_count() }}/{{ session.get_total_enrolled() }} present
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <span class="badge bg-info">Token: {{ session.session_token }}</span>
-                                        </div>
-                                    </div>
-                                    {% if session.status == 'active' %}
-                                    <div class="mt-2">
-                                        <a href="{{ url_for('courses.view_session', session_id=session.id) }}" 
-                                           class="btn btn-sm btn-primary">
-                                            <i class="fas fa-arrow-right"></i> Mark Attendance
-                                        </a>
-                                    </div>
-                                    {% endif %}
-                                </div>
-                            </div>
-                            {% endfor %}
-                        {% else %}
-                            <p class="text-muted text-center my-3">No attendance sessions yet.</p>
-                            {% if session.user_role in ['teacher', 'admin'] and not course.concluded_at %}
-                            <div class="text-center">
-                                <a href="{{ url_for('courses.start_attendance_session', course_id=course.id) }}" 
-                                   class="btn btn-success">
-                                    <i class="fas fa-play"></i> Start First Session
-                                </a>
-                            </div>
-                            {% endif %}
-                        {% endif %}
-                    </div>
-                </div>
-
-                <!-- Quick Actions -->
-                <div class="card mt-3">
-                    <div class="card-body">
-                        <h5><i class="fas fa-quick-actions"></i> Quick Actions</h5>
-                        <div class="d-grid gap-2">
-                            {% if session.user_role == 'student' %}
-                            <a href="{{ url_for('legacy.mark_attendance', course=course.id) }}" class="btn btn-primary">
-                                <i class="fas fa-camera"></i> Mark Attendance
-                            </a>
-                            {% endif %}
-                            <a href="{{ url_for('courses.list_courses') }}" class="btn btn-outline-secondary">
-                                <i class="fas fa-arrow-left"></i> Back to Courses
-                            </a>
-                        </div>
-                    </div>
-                </div>
+            {% else %}<p class="text-muted text-center my-3">No students registered yet. Share a registration link.</p>{% endif %}
             </div>
         </div>
     </div>
-</div>
 
-<!-- ============================================ -->
-<!-- GENERATE TOKEN MODAL (Inline) -->
-<!-- ============================================ -->
-<div class="modal fade" id="generateTokenModal" tabindex="-1" aria-labelledby="generateTokenModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{{ url_for('teacher.generate_course_token_teacher') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="course_id" value="{{ course.id }}">
-                
-                <div class="modal-header">
-                    <h5 class="modal-title" id="generateTokenModalLabel">
-                        <i class="fas fa-key text-primary"></i> Generate Enrollment Token
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                
-                <div class="modal-body">
-                    <p class="text-muted">
-                        Generate a token for students to enroll in <strong>{{ course.course_code }} - {{ course.course_name }}</strong>
-                    </p>
-                    
-                    <div class="alert alert-info">
-                        <i class="fas fa-info-circle"></i>
-                        Students can use this token to enroll directly without needing teacher approval.
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="max_uses" class="form-label">Maximum Uses</label>
-                        <input type="number" class="form-control" id="max_uses" name="max_uses" 
-                               value="50" min="1" max="999" required>
-                        <small class="text-muted">How many students can use this token (max 999)</small>
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="expires_days" class="form-label">Expires In (Days)</label>
-                        <input type="number" class="form-control" id="expires_days" name="expires_days" 
-                               value="7" min="1" max="365" required>
-                        <small class="text-muted">Token will expire after this many days</small>
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label class="form-label">Token Preview</label>
-                        <div class="bg-light p-3 text-center rounded">
-                            <span id="tokenPreview" style="font-family:monospace;font-size:24px;letter-spacing:4px;">
-                                ABCDEFGH
-                            </span>
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-link"></i> Registration links</h5></div>
+            <div class="card-body">
+            {% if links %}
+                <div class="token-list">
+                {% for token in links %}
+                    {% set valid = token.is_valid() %}
+                    <div class="token-item">
+                        <div>
+                            <div class="token-uses">
+                                {% if token.revoked_at %}<span class="badge bg-danger">Revoked</span>
+                                {% elif not valid %}<span class="badge bg-secondary">Expired / used up</span>
+                                {% else %}<span class="badge bg-success">Active</span>{% endif %}
+                                Uses: {{ token.used_count }}/{{ token.max_uses if token.max_uses != -1 else '∞' }}
+                                &middot; Expires {{ (token.expires_at|localtime).strftime('%Y-%m-%d') }}
+                            </div>
                         </div>
-                        <small class="text-muted">A random 8-character token will be generated</small>
+                        <div class="d-flex gap-1">
+                        {% if valid and can_write %}
+                            <button class="btn btn-sm btn-outline-primary copy-token-btn" data-token="{{ token.token_code }}">Copy link</button>
+                            <form method="POST" action="{{ url_for('offerings.revoke_link', offering_id=offering.id, token_id=token.id) }}"
+                                  onsubmit="return confirm('Revoke this link? Students will no longer be able to use it.')">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger">Revoke</button></form>
+                        {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+                </div>
+            {% else %}<p class="text-muted text-center my-3">No links yet.</p>{% endif %}
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-calendar-check"></i> Attendance sessions</h5></div>
+            <div class="card-body">
+            {% for sess in sessions %}
+                <div class="card session-card {{ sess.status }} mb-3" onclick="location.href='{{ url_for('courses.view_session', session_id=sess.id) }}'">
+                    <div class="card-body">
+                        <h6 class="mb-1">{{ sess.topic or 'Regular Class' }}
+                            <span class="badge bg-{{ 'success' if sess.status == 'active' else 'secondary' }}">{{ sess.status.upper() }}</span></h6>
+                        <div class="text-muted small">
+                            <i class="fas fa-calendar-alt"></i> {{ sess.session_date.strftime('%Y-%m-%d') }}
+                            <span class="ms-2"><i class="fas fa-clock"></i> {{ sess.session_time.strftime('%H:%M') }}</span>
+                            <span class="ms-2"><i class="fas fa-users"></i> {{ sess.get_present_count() }}/{{ sess.get_total_enrolled() }} present</span>
+                        </div>
                     </div>
                 </div>
-                
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="fas fa-share-alt"></i> Generate Token
-                    </button>
-                </div>
-            </form>
+            {% else %}<p class="text-muted text-center my-3">No attendance sessions yet.</p>{% endfor %}
+            </div>
         </div>
+        <a href="{{ url_for('courses.list_courses') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Back to courses</a>
+    </div>
     </div>
 </div>
+</div>
 
-<!-- ============================================ -->
-<!-- SCRIPTS -->
-<!-- ============================================ -->
+{% if can_write %}
+<div class="modal fade" id="generateTokenModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <form method="POST" action="{{ url_for('offerings.create_link', offering_id=offering.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-header"><h5 class="modal-title">New course code for {{ course.course_code }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted">The link is tied to <strong>{{ offering.label }}</strong> only. Students must log in as themselves to use it.</p>
+        <div class="mb-3"><label class="form-label">Maximum registrations</label>
+          <input type="number" class="form-control" name="max_uses" value="50" min="1" max="5000"></div>
+        <div class="mb-3"><label class="form-label">Valid for (days)</label>
+          <input type="number" class="form-control" name="expires_days" value="7" min="1" max="120"></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary">Generate link</button></div>
+    </form>
+  </div></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    // Copy token link functionality
-    document.querySelectorAll('.copy-token-btn').forEach(btn => {
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation(); // Prevent card click
-            const token = this.dataset.token;
-            const link = window.location.origin + '/courses/enroll/' + token;
-            
-            navigator.clipboard.writeText(link).then(() => {
-                const originalText = this.innerHTML;
-                this.innerHTML = '<i class="fas fa-check"></i> Copied!';
-                setTimeout(() => {
-                    this.innerHTML = originalText;
-                }, 2000);
-            }).catch(() => {
-                // Fallback
-                const textarea = document.createElement('textarea');
-                textarea.value = link;
-                document.body.appendChild(textarea);
-                textarea.select();
-                document.execCommand('copy');
-                document.body.removeChild(textarea);
-                alert('Link copied to clipboard: ' + link);
-            });
-        });
-    });
-
-    // Random token preview animation in modal
-    const tokenPreview = document.getElementById('tokenPreview');
-    if (tokenPreview) {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        setInterval(() => {
-            let token = '';
-            for (let i = 0; i < 8; i++) {
-                token += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            tokenPreview.textContent = token;
-        }, 1000);
-    }
-
-    // Auto-submit token form when modal is shown (optional)
-    const modal = document.getElementById('generateTokenModal');
-    if (modal) {
-        modal.addEventListener('show.bs.modal', function() {
-            // Generate a random token preview
-            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-            let token = '';
-            for (let i = 0; i < 8; i++) {
-                token += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            if (tokenPreview) {
-                tokenPreview.textContent = token;
-            }
-        });
-    }
-});
-
-// Session card click handling
-document.querySelectorAll('.session-card').forEach(card => {
-    card.addEventListener('click', function() {
-        // Already handled by onclick attribute
+function copyCourseCode() {
+    const code = document.getElementById('courseCode').textContent.trim();
+    (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).catch(() => window.prompt('Copy this code:', code));
+}
+document.querySelectorAll('.copy-token-btn').forEach(btn => {
+    btn.addEventListener('click', function () {
+        const link = window.location.origin + '/courses/enroll/' + this.dataset.token;
+        (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(
+            () => { this.textContent = 'Copied!'; setTimeout(() => this.textContent = 'Copy link', 1500); },
+            () => window.prompt('Copy this link:', link));
     });
 });
 </script>

@@ -345,7 +345,18 @@
                                 <i class="fas fa-chart-pie"></i> Dashboard
                             </a>
                         </li>
-                        <!-- Removed all other student links -->
+                        <li class="nav-item">
+                            <a class="nav-link {% if request.endpoint in ['courses.enroll_with_token', 'courses.enroll_via_link'] %}active{% endif %}"
+                               href="{{ url_for('courses.enroll_with_token') }}">
+                                <i class="fas fa-plus-circle"></i> Add courses
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {% if request.endpoint == 'courses.carryover' %}active{% endif %}"
+                               href="{{ url_for('courses.carryover') }}">
+                                <i class="fas fa-redo"></i> Carryover
+                            </a>
+                        </li>
                         {% endif %}
 
                         <!-- TEACHER NAVIGATION -->
@@ -366,9 +377,15 @@
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link {% if request.endpoint == 'teacher.manage_links' %}active{% endif %}"
-                               href="{{ url_for('teacher.manage_links') }}">
-                                <i class="fas fa-link"></i> Manage Links
+                            <a class="nav-link {% if request.endpoint in ['offerings.my_offerings', 'offerings.new_offering', 'courses.view_offering'] %}active{% endif %}"
+                               href="{{ url_for('offerings.my_offerings') }}">
+                                <i class="fas fa-book"></i> My Courses
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {% if request.endpoint and request.endpoint.startswith('records.') %}active{% endif %}"
+                               href="{{ url_for('records.index') }}">
+                                <i class="fas fa-folder-open"></i> Records
                             </a>
                         </li>
                         <li class="nav-item">
@@ -388,7 +405,7 @@
                             </a>
                         </li>
                         <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle {% if request.endpoint in ['admin.manage_users', 'admin.manage_invites', 'admin.generate_invite', 'courses.list_courses', 'manage.students_page', 'manage.teachers_page', 'manage.semesters_page', 'manage.view_semester'] %}active{% endif %}" 
+                            <a class="nav-link dropdown-toggle {% if request.endpoint in ['admin.manage_users', 'admin.manage_invites', 'admin.generate_invite', 'academic.overview', 'academic.catalogue', 'academic.semester_detail', 'academic.audit_log', 'records.index', 'manage.students_page', 'manage.teachers_page', 'manage.semesters_page', 'manage.view_semester'] %}active{% endif %}" 
                                href="#" id="adminDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                                 <i class="fas fa-shield-alt"></i> Admin
                                 {% if pending_count is defined and pending_count > 0 %}
@@ -418,9 +435,21 @@
                                     </a>
                                 </li>
                                 <li>
-                                    <a class="dropdown-item {% if request.endpoint in ['manage.semesters_page', 'manage.view_semester'] %}active{% endif %}"
-                                       href="{{ url_for('manage.semesters_page') }}">
-                                        <i class="fas fa-calendar-alt"></i> Semesters
+                                    <a class="dropdown-item {% if request.endpoint in ['academic.overview', 'academic.semester_detail'] %}active{% endif %}"
+                                       href="{{ url_for('academic.overview') }}">
+                                        <i class="fas fa-calendar-alt"></i> Academic Calendar
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item {% if request.endpoint == 'academic.catalogue' %}active{% endif %}"
+                                       href="{{ url_for('academic.catalogue') }}">
+                                        <i class="fas fa-book"></i> All Courses
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item {% if request.endpoint and request.endpoint.startswith('records.') %}active{% endif %}"
+                                       href="{{ url_for('records.index') }}">
+                                        <i class="fas fa-folder-open"></i> Attendance Records
                                     </a>
                                 </li>
                                 <li>
@@ -433,12 +462,6 @@
                                     <a class="dropdown-item {% if request.endpoint == 'admin.generate_invite' %}active{% endif %}" 
                                        href="{{ url_for('admin.generate_invite') }}">
                                         <i class="fas fa-plus-circle"></i> Generate Invite
-                                    </a>
-                                </li>
-                                <li>
-                                    <a class="dropdown-item {% if request.endpoint == 'courses.list_courses' %}active{% endif %}" 
-                                       href="{{ url_for('courses.list_courses') }}">
-                                        <i class="fas fa-book"></i> All Courses
                                     </a>
                                 </li>
                              

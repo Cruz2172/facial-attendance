@@ -1,21 +1,21 @@
 import secrets
-import traceback
 from datetime import datetime, timedelta
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app, g
 
 from ..audit import audit
 from ..extensions import db
 from ..timeutil import utcnow, now_local
 from ..decorators import login_required, teacher_or_admin_required
 from ..models import (
-    User, Course, CourseEnrollment, CourseEnrollmentRequest, Student,
-    InviteCode, CourseEnrollmentToken
+    User, Student, InviteCode, CourseOffering, StudentCourseRegistration,
 )
+from ..services import academic
+from ..services.academic import AcademicError
 from ..utils import (
     query_students_by_user_ids, query_users_by_ids, _chunked,
     count_attendance_records_by_student_and_sessions, get_active_session_for_today,
-    invalidate_course_roster_cache, invalidate_face_cache
+    invalidate_face_cache
 )
 from ..models import AttendanceSession, AttendanceRecord
 from ..services.enrollment import delete_face_image
@@ -31,108 +31,64 @@ def teacher_dashboard():
             flash('Access denied.', 'danger')
             return redirect(url_for('main.dashboard'))
 
-        user = User.query.get(session['user_id'])
+        user = db.session.get(User, session['user_id'])
         if not user:
             flash('User not found.', 'danger')
             return redirect(url_for('auth.login'))
 
-        courses = Course.query.filter_by(teacher_id=user.id).all()
-        course_ids = [c.id for c in courses]
+        active_semester = academic.get_active_semester()
+        offerings = [o for o in academic.offerings_for(user)
+                     if active_semester and o.semester_id == active_semester.id]
+        offering_ids = [o.id for o in offerings]
 
-        total_students = 0
-        pending_requests = 0
-        active_sessions = 0
-        all_student_ids = []
+        total_enrollments = sum(o.get_enrolled_count() for o in offerings)
+        pending_requests = sum(o.get_pending_count() for o in offerings)
+        active_sessions = sum(1 for o in offerings if o.is_teaching_open and get_active_session_for_today(o.id))
 
-        for course in courses:
-            enrolled = course.get_enrolled_count()
-            pending = course.get_pending_requests_count()
-            total_students += enrolled
-            pending_requests += pending
+        regs = []
+        if offering_ids:
+            for batch in _chunked(offering_ids):
+                regs.extend(StudentCourseRegistration.query.filter(
+                    StudentCourseRegistration.course_offering_id.in_(batch),
+                    StudentCourseRegistration.approval_status == 'approved').all())
+        user_ids = list({r.student_id for r in regs})
+        profiles = {p.user_id: p for p in query_students_by_user_ids(user_ids)}
+        offerings_by_student = {}
+        for r in regs:
+            offerings_by_student.setdefault(r.student_id, []).append(r.course_offering_id)
 
-            active = get_active_session_for_today(course.id)
-            if active:
-                active_sessions += 1
-
-            enrollments = CourseEnrollment.query.filter_by(
-                course_id=course.id,
-                status='active'
-            ).all()
-            for enrollment in enrollments:
-                if enrollment.student_id not in all_student_ids:
-                    all_student_ids.append(enrollment.student_id)
-
-        if all_student_ids:
-            face_enrolled_ids = [
-                s.user_id for s in query_students_by_user_ids(all_student_ids)
-            ]
-        else:
-            face_enrolled_ids = []
-
-        unique_students = len(face_enrolled_ids)
-
-        course_sessions_map = {}
-        if course_ids:
-            for batch in _chunked(course_ids):
-                for s in AttendanceSession.query.filter(
-                    AttendanceSession.course_id.in_(batch)
-                ).all():
-                    course_sessions_map.setdefault(s.course_id, []).append(s.id)
+        sessions_by_offering = {}
+        for batch in _chunked(offering_ids):
+            for sess in AttendanceSession.query.filter(AttendanceSession.course_offering_id.in_(batch)).all():
+                sessions_by_offering.setdefault(sess.course_offering_id, []).append(sess.id)
 
         students_list = []
-        recent_students = []
-        if face_enrolled_ids:
-            recent_students = sorted(
-                query_users_by_ids(face_enrolled_ids),
-                key=lambda u: u.created_at or datetime.min,
-                reverse=True
-            )[:10]
-
-            for student_user in recent_students:
-                student_profile = Student.query.filter_by(user_id=student_user.id).first()
-                if student_profile:
-                    student_course_ids = [
-                        e.course_id for e in CourseEnrollment.query.filter(
-                            CourseEnrollment.student_id == student_user.id,
-                            CourseEnrollment.course_id.in_(course_ids),
-                            CourseEnrollment.status == 'active'
-                        ).all()
-                    ] if course_ids else []
-
-                    session_ids_for_student = []
-                    for cid in student_course_ids:
-                        session_ids_for_student.extend(course_sessions_map.get(cid, []))
-
-                    total_sessions_for_student = len(session_ids_for_student)
-                    attended_sessions = count_attendance_records_by_student_and_sessions(
-                        student_user.id, session_ids_for_student
-                    )
-                    attendance_pct = round(
-                        (attended_sessions / total_sessions_for_student) * 100, 2
-                    ) if total_sessions_for_student > 0 else 0
-
-                    students_list.append({
-                        'id': student_profile.id,
-                        'student_id': student_profile.student_id,
-                        'fullname': student_profile.fullname,
-                        'email': student_profile.email,
-                        'course': student_profile.course,
-                        'level': student_profile.level,
-                        'enrolled_at': student_profile.enrolled_at,
-                        'face_enrolled': True,
-                        'attended_sessions': attended_sessions,
-                        'total_sessions': total_sessions_for_student,
-                        'attendance_percentage': attendance_pct
-                    })
+        recent_users = sorted(query_users_by_ids(list(profiles)),
+                              key=lambda u: u.created_at or datetime.min, reverse=True)[:10]
+        for student_user in recent_users:
+            profile = profiles.get(student_user.id)
+            if not profile:
+                continue
+            session_ids = [sid for oid in offerings_by_student.get(student_user.id, [])
+                           for sid in sessions_by_offering.get(oid, [])]
+            attended = count_attendance_records_by_student_and_sessions(student_user.id, session_ids)
+            students_list.append({
+                'id': profile.id, 'student_id': profile.student_id, 'fullname': profile.fullname,
+                'email': profile.email, 'course': profile.course, 'level': profile.level,
+                'enrolled_at': profile.enrolled_at, 'face_enrolled': True,
+                'attended_sessions': attended, 'total_sessions': len(session_ids),
+                'attendance_percentage': round((attended / len(session_ids)) * 100, 2) if session_ids else 0,
+            })
 
         return render_template('teacher/dashboard.html',
                              user=user,
-                             courses=courses,
-                             total_students=unique_students,
-                             total_enrollments=total_students,
+                             offerings=offerings,
+                             courses=offerings,
+                             total_students=len(profiles),
+                             total_enrollments=total_enrollments,
                              pending_requests=pending_requests,
                              active_sessions=active_sessions,
-                             recent_students=recent_students,
+                             recent_students=recent_users,
                              students=students_list,
                              now=now_local())
 
@@ -142,50 +98,50 @@ def teacher_dashboard():
         return redirect(url_for('main.dashboard'))
 
 
+class _RequestView:
+    """Presents a registration the way enrollment_requests.html expects a request."""
+
+    def __init__(self, reg):
+        self.id = reg.id
+        self.student_id = reg.student_id
+        self.course_id = reg.offering.course_id
+        self.offering = reg.offering
+        self.requested_at = reg.registered_at
+        self.reviewed_at = reg.reviewed_at
+        self.status = reg.approval_status
+        self.remarks = reg.remarks
+        self.registration_type = reg.registration_type
+
+
 @teacher_bp.route('/teacher/enrollment-requests')
 @login_required
 @teacher_or_admin_required
 def manage_enrollment_requests():
+    """Registrations of this lecturer's offerings that need (or had) a decision."""
     try:
-        user = User.query.get(session['user_id'])
-
-        if user.role == 'admin':
-            requests = CourseEnrollmentRequest.query.order_by(
-                CourseEnrollmentRequest.requested_at.desc()
-            ).all()
-        else:
-            teacher_courses = Course.query.filter_by(teacher_id=user.id).all()
-            course_ids = [c.id for c in teacher_courses]
-
-            if course_ids:
-                requests = CourseEnrollmentRequest.query.filter(
-                    CourseEnrollmentRequest.course_id.in_(course_ids)
-                ).order_by(
-                    CourseEnrollmentRequest.requested_at.desc()
-                ).all()
-            else:
-                requests = []
+        user = g.current_user
+        offering_ids = [o.id for o in academic.offerings_for(user)]
+        regs = []
+        for batch in _chunked(offering_ids):
+            regs.extend(StudentCourseRegistration.query.filter(
+                StudentCourseRegistration.course_offering_id.in_(batch),
+                StudentCourseRegistration.approval_status.in_(('pending', 'rejected')) |
+                (StudentCourseRegistration.reviewed_by.isnot(None))
+            ).order_by(StudentCourseRegistration.registered_at.desc()).all())
+        requests = [_RequestView(r) for r in regs]
 
         pending_requests = [r for r in requests if r.status == 'pending']
         approved_requests = [r for r in requests if r.status == 'approved']
         rejected_requests = [r for r in requests if r.status == 'rejected']
 
-        # Lookups so the template can show student and course details
-        student_ids = list({r.student_id for r in requests})
-        users = {u.id: u for u in query_users_by_ids(student_ids)}
-        courses = {}
-        for cid in {r.course_id for r in requests}:
-            c = Course.query.get(cid)
-            if c:
-                courses[cid] = c
+        users = {u.id: u for u in query_users_by_ids(list({r.student_id for r in requests}))}
+        courses = {r.course_id: r.offering.course for r in requests}
 
         return render_template('teacher/enrollment_requests.html',
                              pending_requests=pending_requests,
                              approved_requests=approved_requests,
                              rejected_requests=rejected_requests,
-                             total=len(requests),
-                             users=users,
-                             courses=courses)
+                             total=len(requests), users=users, courses=courses)
 
     except Exception:
         current_app.logger.exception("Error loading enrollment requests")
@@ -193,141 +149,72 @@ def manage_enrollment_requests():
         return redirect(url_for('main.dashboard'))
 
 
+def _review(request_id, approve):
+    reg = db.get_or_404(StudentCourseRegistration, request_id)
+    try:
+        academic.review_registration(g.current_user, reg, approve,
+                                     request.form.get('remarks') if not approve else None)
+        db.session.commit()
+        student = db.session.get(User, reg.student_id)
+        code = reg.offering.course.course_code
+        if approve:
+            flash(f'Registration approved for {student.fullname} in {code}!', 'success')
+        else:
+            flash(f'Registration rejected for {student.fullname} in {code}.', 'warning')
+    except AcademicError as exc:
+        db.session.rollback()
+        flash(str(exc), 'danger')
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Error reviewing registration")
+        flash('Error saving the decision. Please try again.', 'danger')
+    return redirect(url_for('teacher.manage_enrollment_requests'))
+
+
 @teacher_bp.route('/teacher/enrollment-requests/<int:request_id>/approve', methods=['POST'])
 @login_required
 @teacher_or_admin_required
 def approve_enrollment_request(request_id):
-    try:
-        request_obj = CourseEnrollmentRequest.query.get_or_404(request_id)
-        course = Course.query.get(request_obj.course_id)
-
-        if session.get('user_role') != 'admin' and course.teacher_id != session['user_id']:
-            flash('You do not have permission to approve this request.', 'danger')
-            return redirect(url_for('teacher.manage_enrollment_requests'))
-
-        if request_obj.status != 'pending':
-            flash(f'This request has already been {request_obj.status}.', 'warning')
-            return redirect(url_for('teacher.manage_enrollment_requests'))
-
-        existing = CourseEnrollment.query.filter_by(
-            student_id=request_obj.student_id,
-            course_id=request_obj.course_id
-        ).first()
-
-        if existing:
-            flash('Student is already enrolled in this course.', 'info')
-            request_obj.status = 'approved'
-            request_obj.reviewed_at = utcnow()
-            request_obj.reviewed_by = session['user_id']
-            db.session.commit()
-            return redirect(url_for('teacher.manage_enrollment_requests'))
-
-        enrollment = CourseEnrollment(
-            student_id=request_obj.student_id,
-            course_id=request_obj.course_id,
-            enrolled_at=utcnow(),
-            status='active'
-        )
-
-        request_obj.status = 'approved'
-        request_obj.reviewed_at = utcnow()
-        request_obj.reviewed_by = session['user_id']
-        request_obj.remarks = 'Approved by teacher'
-
-        db.session.add(enrollment)
-        db.session.commit()
-        invalidate_course_roster_cache(course.id)
-
-        student = User.query.get(request_obj.student_id)
-        flash(f'Enrollment approved for {student.fullname} in {course.course_code}!', 'success')
-
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Error approving enrollment")
-        flash('Error approving enrollment. Please try again.', 'danger')
-
-    return redirect(url_for('teacher.manage_enrollment_requests'))
+    return _review(request_id, True)
 
 
 @teacher_bp.route('/teacher/enrollment-requests/<int:request_id>/reject', methods=['POST'])
 @login_required
 @teacher_or_admin_required
 def reject_enrollment_request(request_id):
-    try:
-        request_obj = CourseEnrollmentRequest.query.get_or_404(request_id)
-        course = Course.query.get(request_obj.course_id)
-
-        if session.get('user_role') != 'admin' and course.teacher_id != session['user_id']:
-            flash('You do not have permission to reject this request.', 'danger')
-            return redirect(url_for('teacher.manage_enrollment_requests'))
-
-        if request_obj.status != 'pending':
-            flash(f'This request has already been {request_obj.status}.', 'warning')
-            return redirect(url_for('teacher.manage_enrollment_requests'))
-
-        remarks = request.form.get('remarks', 'Rejected by teacher')
-
-        request_obj.status = 'rejected'
-        request_obj.reviewed_at = utcnow()
-        request_obj.reviewed_by = session['user_id']
-        request_obj.remarks = remarks
-
-        db.session.commit()
-
-        student = User.query.get(request_obj.student_id)
-        flash(f'Enrollment rejected for {student.fullname} in {course.course_code}.', 'warning')
-
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Error rejecting enrollment")
-        flash('Error rejecting enrollment. Please try again.', 'danger')
-
-    return redirect(url_for('teacher.manage_enrollment_requests'))
+    return _review(request_id, False)
 
 
 @teacher_bp.route('/teacher/delete-student/<int:student_id>', methods=['POST'])
 @login_required
 @teacher_or_admin_required
 def teacher_delete_student(student_id):
-    """Teacher can delete students from their own courses' rosters; admin
-    can delete any student.
+    """Teacher can delete the face data of students registered in their own
+    offerings; admin can delete any student.
 
-    NOTE: role check must happen before the course-ownership check --
-    admins generally don't own courses via Course.teacher_id, so
-    course_ids is almost always empty for an admin. If the ownership
-    branch ran first, every admin would hit "no courses to manage"
-    before reaching the admin bypass."""
+    Role check comes first: admins do not own offerings, so the ownership
+    branch must not run for them."""
     try:
-        student = Student.query.get_or_404(student_id)
-        user = User.query.get(session['user_id'])
+        student = db.get_or_404(Student, student_id)
+        user = g.current_user
 
         if user.role != 'admin':
-            teacher_courses = Course.query.filter_by(teacher_id=user.id).all()
-            course_ids = [c.id for c in teacher_courses]
-
-            if not course_ids:
-                flash('You have no courses to manage.', 'danger')
+            mine = StudentCourseRegistration.query.join(
+                CourseOffering, CourseOffering.id == StudentCourseRegistration.course_offering_id
+            ).filter(StudentCourseRegistration.student_id == student.user_id,
+                     CourseOffering.lecturer_id == user.id).first()
+            if not mine:
+                flash('You can only delete students registered in your courses.', 'danger')
                 return redirect(url_for('teacher.teacher_dashboard'))
 
-            enrollment = CourseEnrollment.query.filter(
-                CourseEnrollment.student_id == student.user_id,
-                CourseEnrollment.course_id.in_(course_ids)
-            ).first()
-
-            if not enrollment:
-                flash('You can only delete students enrolled in your courses.', 'danger')
-                return redirect(url_for('teacher.teacher_dashboard'))
-
-            # A student's face data is shared by every course they attend. A
-            # teacher may only erase it when no OTHER teacher's course depends on it.
-            other_teachers_course = CourseEnrollment.query.join(
-                Course, Course.id == CourseEnrollment.course_id
-            ).filter(
-                CourseEnrollment.student_id == student.user_id,
-                Course.teacher_id != user.id,
-            ).first()
-            if other_teachers_course:
-                flash("This student is also enrolled in another teacher's course, so only an "
+            # Face data is shared by every course the student attends; a teacher may
+            # only erase it when no OTHER lecturer's offering depends on it.
+            others = StudentCourseRegistration.query.join(
+                CourseOffering, CourseOffering.id == StudentCourseRegistration.course_offering_id
+            ).filter(StudentCourseRegistration.student_id == student.user_id,
+                     CourseOffering.lecturer_id != user.id).first()
+            if others:
+                flash("This student is also registered in another lecturer's course, so only an "
                       "administrator can remove their face data.", 'danger')
                 return redirect(url_for('teacher.teacher_dashboard'))
 
@@ -335,8 +222,7 @@ def teacher_delete_student(student_id):
         student_id_num = student.student_id
         stored_image = student.face_image
 
-        # Legacy attendance rows reference students.student_id with a foreign key;
-        # on PostgreSQL deleting the student would fail without removing them first.
+        # Legacy attendance rows reference students.student_id with a foreign key.
         AttendanceRecord.query.filter_by(student_id=student_id_num).delete(synchronize_session=False)
         audit('student.delete', 'student', student_id_num, f'name={student_name} by_role={user.role}')
         db.session.delete(student)
@@ -358,15 +244,17 @@ def teacher_delete_student(student_id):
 @login_required
 @teacher_or_admin_required
 def generate_student_invite():
-    """Generate a single invite link that enrolls students in ALL of the
-    teacher's courses."""
+    """One invite link that lets new students create their account and enroll their
+    face. It does NOT register them for any course: course registration always goes
+    through the per-offering link (see offerings.create_link), so a student can never
+    land in the wrong semester."""
     try:
-        user = User.query.get(session['user_id'])
+        user = db.session.get(User, session['user_id'])
 
-        teacher_courses = Course.query.filter_by(teacher_id=user.id, is_active=True).all()
+        teacher_courses = academic.assigned_courses(user.id)
 
         if not teacher_courses:
-            flash('You need to create at least one course first!', 'warning')
+            flash('No courses have been assigned to you yet. Ask an administrator to assign your courses.', 'warning')
             return redirect(url_for('courses.list_courses'))
 
         if request.method == 'POST':
@@ -400,7 +288,7 @@ def generate_student_invite():
                 db.session.commit()
                 invite_code = code
 
-            courses = Course.query.filter_by(teacher_id=user.id, is_active=True).all()
+            courses = teacher_courses
             registration_link = f"{request.host_url}register?code={invite_code}"
 
             flash('✅ Student registration link generated successfully!', 'success')
@@ -461,95 +349,38 @@ def teacher_invite_status():
 @login_required
 @teacher_or_admin_required
 def generate_course_token_teacher():
-    try:
-        course_id = request.form.get('course_id')
-        max_uses = request.form.get('max_uses', 50)
-        expires_days = request.form.get('expires_days', 7)
-
-        if not course_id:
-            flash('Please select a course.', 'danger')
-            return redirect(url_for('teacher.manage_links'))
-
-        course = Course.query.get_or_404(course_id)
-
-        if session.get('user_role') != 'admin' and course.teacher_id != session['user_id']:
-            flash('You do not have permission to generate links for this course.', 'danger')
-            return redirect(url_for('teacher.manage_links'))
-
-        token_code = ''.join(secrets.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(8))
-        expires_at = utcnow() + timedelta(days=int(expires_days))
-
-        token = CourseEnrollmentToken(
-            course_id=course_id,
-            token_code=token_code,
-            expires_at=expires_at,
-            max_uses=int(max_uses),
-            created_by=session['user_id'],
-            created_at=utcnow(),
-            is_active=True
-        )
-
-        db.session.add(token)
-        db.session.commit()
-
-        flash(f'Enrollment link generated for {course.course_code}!', 'success')
-
-        enrollment_link = f"{request.host_url}courses/enroll/{token_code}"
-
-        return render_template('teacher/token_generated.html',
-                             token=token,
-                             course=course,
-                             enrollment_link=enrollment_link)
-
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Error generating token")
-        flash('Error generating link. Please try again.', 'danger')
+    """Kept for old bookmarks/forms: creates a link for the chosen OFFERING."""
+    offering_id = request.form.get('offering_id', type=int)
+    if not offering_id:
+        flash('Choose the course offering to create a registration link for.', 'danger')
         return redirect(url_for('teacher.manage_links'))
+    return redirect(url_for('offerings.create_link', offering_id=offering_id), code=307)
 
 
 @teacher_bp.route('/teacher/manage-links', methods=['GET'])
 @login_required
 @teacher_or_admin_required
 def manage_links():
+    """Every registration link of the lecturer's offerings, grouped by validity."""
     try:
-        user = User.query.get(session['user_id'])
-
-        if user.role == 'admin':
-            teacher_courses = Course.query.all()
-        else:
-            teacher_courses = Course.query.filter_by(teacher_id=user.id).all()
-
-        active_links = []
-        expired_links = []
-
-        for course in teacher_courses:
-            tokens = CourseEnrollmentToken.query.filter_by(
-                course_id=course.id,
-                is_active=True
-            ).all()
-
-            for token in tokens:
+        offerings = academic.offerings_for(g.current_user)
+        active_links, expired_links = [], []
+        for offering in offerings:
+            for token in offering.tokens:
                 entry = {
-                    'id': token.id,
-                    'token_code': token.token_code,
-                    'course': course,
-                    'max_uses': token.max_uses,
-                    'used_count': token.used_count,
-                    'created_at': token.created_at,
-                    'expires_at': token.expires_at
+                    'id': token.id, 'token_code': token.token_code, 'course': offering.course,
+                    'offering': offering, 'max_uses': token.max_uses, 'used_count': token.used_count,
+                    'created_at': token.created_at, 'expires_at': token.expires_at,
+                    'revoked': token.revoked_at is not None,
+                    'ratio': (token.used_count / token.max_uses) if token.max_uses and token.max_uses > 0 else 0,
+                    'link': url_for('courses.enroll_via_link', token_code=token.token_code, _external=True),
                 }
-                if token.is_valid():
-                    active_links.append(entry)
-                else:
-                    expired_links.append(entry)
-
-        return render_template('teacher/manage_links.html',
-                             teacher_courses=teacher_courses,
-                             active_links=active_links,
-                             expired_links=expired_links)
-
+                (active_links if token.is_valid() and offering.is_teaching_open else expired_links).append(entry)
+        open_offerings = [o for o in offerings if o.is_teaching_open]
+        return render_template('teacher/manage_links.html', teacher_courses=open_offerings,
+                               open_offerings=open_offerings,
+                               active_links=active_links, expired_links=expired_links)
     except Exception:
         current_app.logger.exception("Error managing links")
-        flash('Error loading enrollment links.', 'danger')
-        return redirect(url_for('main.dashboard'))
+        flash('Error loading registration links.', 'danger')
+        return redirect(url_for('teacher.teacher_dashboard'))

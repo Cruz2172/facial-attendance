@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "academic/_status.html" import status_badge %}
+{% block title %}All Courses{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div>
+      <h1 class="h3 mb-0"><i class="fas fa-book text-primary"></i> All courses</h1>
+      <p class="text-muted small mb-0">Lecturers create their own courses. Here you can see them all, and retire one that is no longer taught.</p>
+    </div>
+    <form class="d-flex gap-2" method="GET">
+      <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search code, title, department">
+      <button class="btn btn-outline-secondary btn-sm">Search</button>
+    </form>
+  </div>
+  <div class="card"><div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Code</th><th>Title</th><th>Level</th><th>Units</th><th>Lecturer(s)</th><th>Semesters</th><th>Status</th><th class="text-end">Manage</th></tr></thead>
+      <tbody>
+      {% for c in courses %}
+        <tr>
+          <td><strong>{{ c.course_code }}</strong></td>
+          <td>{{ c.course_name }}</td>
+          <td>{{ c.academic_level or '—' }}</td>
+          <td>{{ c.credit_units if c.credit_units is not none else '—' }}</td>
+          <td class="small">{{ lecturers.get(c.id, [])|join(', ') or '—' }}</td>
+          <td>{{ offered.get(c.id, 0) }}</td>
+          <td>{{ status_badge(c.status) }}</td>
+          <td class="text-end"><button class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#edit{{ c.id }}">Edit</button></td>
+        </tr>
+        <tr class="collapse" id="edit{{ c.id }}"><td colspan="8" class="bg-light">
+          <form class="row g-2" method="POST" action="{{ url_for('academic.update_course', course_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="col-md-4"><input class="form-control form-control-sm" name="course_name" value="{{ c.course_name }}" required></div>
+            <div class="col-md-1"><input class="form-control form-control-sm" type="number" name="credit_units" value="{{ c.credit_units if c.credit_units is not none else '' }}" min="0" max="30"></div>
+            <div class="col-md-1"><input class="form-control form-control-sm" name="academic_level" value="{{ c.academic_level or '' }}"></div>
+            <div class="col-md-3"><input class="form-control form-control-sm" name="department" value="{{ c.department or '' }}"></div>
+            <div class="col-md-2"><select class="form-select form-select-sm" name="status">
+              {% for st in ['active', 'inactive', 'retired'] %}<option value="{{ st }}" {{ 'selected' if c.status == st }}>{{ st|capitalize }}</option>{% endfor %}</select></div>
+            <div class="col-md-1"><button class="btn btn-primary btn-sm w-100">Save</button></div>
+          </form>
+          {% if not offered.get(c.id) %}
+          <form class="mt-2" method="POST" action="{{ url_for('academic.delete_course', course_id=c.id) }}"
+                onsubmit="return confirm('Delete {{ c.course_code }}? It was never taught.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-danger btn-sm">Delete (never taught)</button></form>
+          {% endif %}
+        </td></tr>
+      {% else %}
+        <tr><td colspan="8" class="text-muted p-3">No courses yet. They appear when lecturers create them.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+</div>
+{% endblock %}

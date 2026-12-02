@@ -19,7 +19,7 @@
                     <option value="">All Courses</option>
                     {% for course in courses %}
                     <option value="{{ course.id }}" {% if selected_course == course.id %}selected{% endif %}>
-                        {{ course.course_code }} - {{ course.course_name }}
+                        {{ course.course_code }} - {{ course.course_name }} ({{ course.semester.label }})
                     </option>
                     {% endfor %}
                 </select>

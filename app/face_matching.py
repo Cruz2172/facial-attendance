@@ -4,7 +4,7 @@ A scan is matched against EVERY registered face first (not just the course
 roster). It is only accepted if:
   1. the closest face is within CONFIDENCE_THRESHOLD,
   2. the runner-up is at least MATCH_MARGIN further away (not ambiguous),
-  3. the winner is actually enrolled in this course.
+  3. the winner has an approved registration for this course offering.
 
 The heavy lifting (vectorised distances, decision rules) is in face_core.py;
 the face data comes from face_cache.py (shared safely between workers).
@@ -34,7 +34,7 @@ def identify_face(face_encoding, known_encodings, known_students,
     return (known_students[idx] if idx is not None else None), dist, status
 
 
-def identify_student_for_course(face_encoding, course_id):
+def identify_student_for_course(face_encoding, offering_id):
     """Return (record, status, distance).
 
     ``record`` is a plain FaceRecord (id, user_id, student_id, fullname,
@@ -54,15 +54,15 @@ def identify_student_for_course(face_encoding, course_id):
 
     record = state.records[idx] if idx is not None else None
     current_app.logger.info(
-        'Scan course=%s best_distance=%s status=%s matched=%s',
-        course_id, None if dist is None else round(dist, 4), status,
+        'Scan offering=%s best_distance=%s status=%s matched=%s',
+        offering_id, None if dist is None else round(dist, 4), status,
         getattr(record, 'id', None),
     )
 
     if status != 'ok':
         return None, status, dist
 
-    if record.id not in get_roster_ids(course_id):
+    if record.id not in get_roster_ids(offering_id):
         return None, 'not_enrolled', dist
 
     return record, 'ok', dist

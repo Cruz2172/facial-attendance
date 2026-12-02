@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "academic/_status.html" import status_badge %}
+{% block title %}{{ semester.label }}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <a href="{{ url_for('academic.overview') }}" class="small"><i class="fas fa-arrow-left"></i> Sessions &amp; semesters</a>
+  <h1 class="h3 mt-2">{{ semester.label }} {{ status_badge(semester.status) }}</h1>
+  <p class="text-muted">{{ semester.start_date }} &rarr; {{ semester.end_date }}
+    {% if semester.status == 'active' %} &middot; Registration {{ 'open' if semester.registration_open else 'closed' }}{% endif %}</p>
+
+  <div class="card">
+    <div class="card-header fw-bold">Course offerings ({{ offerings|length }})</div>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Course</th><th>Lecturer</th><th>Status</th><th>Registered</th><th>Pending</th><th>Sessions</th><th class="text-end">Admin actions</th></tr></thead>
+      <tbody>
+      {% for o in offerings %}
+        <tr>
+          <td><strong>{{ o.course.course_code }}</strong> <span class="text-muted small">{{ o.course.course_name }}</span></td>
+          <td>{{ o.lecturer.fullname }}</td>
+          <td>{{ status_badge(o.status) }}
+            {% if o.status == 'concluded' and o.concluded_by %}<div class="small text-muted">by {{ closers.get(o.concluded_by, '?') }}</div>{% endif %}
+            {% if o.registration_exception_until %}<div class="small text-info">late registration allowed</div>{% endif %}</td>
+          <td>{{ reg_counts.get(o.id, 0) }}</td>
+          <td>{{ pending_counts.get(o.id, 0) }}</td>
+          <td>{{ session_counts.get(o.id, 0) }}</td>
+          <td class="text-end">
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('academic.offering_registrations', offering_id=o.id) }}">Registrations</a>
+            {% if o.status == 'concluded' %}
+            <form class="d-inline" method="POST" action="{{ url_for('academic.reopen_offering', offering_id=o.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-secondary btn-sm">Reopen</button></form>
+            {% endif %}
+            {% if o.status in ('closed', 'concluded') and semester.status != 'archived' %}
+            <form class="d-inline-flex gap-1" method="POST" action="{{ url_for('academic.registration_exception', offering_id=o.id) }}"
+                  onsubmit="return confirm('Allow late registration for {{ o.course.course_code }}?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="number" name="days" value="7" min="1" max="60" class="form-control form-control-sm" style="width:70px" title="days">
+              <button class="btn btn-outline-warning btn-sm">Allow late registration</button></form>
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="text-muted p-3">No lecturer has created an offering for this semester yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

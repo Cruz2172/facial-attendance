@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "academic/_status.html" import status_badge %}
+{% block title %}Registrations - {{ offering.label }}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <a href="{{ url_for('academic.semester_detail', semester_id=offering.semester_id) }}" class="small"><i class="fas fa-arrow-left"></i> {{ offering.semester.label }}</a>
+  <h1 class="h4 mt-2">{{ offering.course.course_code }} &middot; {{ offering.lecturer.fullname }} {{ status_badge(offering.status) }}</h1>
+  <p class="text-muted small">Corrections here work even on closed or archived semesters, always need a reason, and are written to the audit log.</p>
+  <div class="card">
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Student</th><th>Registered</th><th>Type</th><th>Status</th><th>Note</th><th>Correct</th></tr></thead>
+      <tbody>
+      {% for r in registrations %}
+        <tr>
+          <td>{{ users[r.student_id].fullname if r.student_id in users else r.student_id }}</td>
+          <td class="small">{{ (r.registered_at|localtime).strftime('%Y-%m-%d %H:%M') if r.registered_at else '' }}</td>
+          <td>{{ r.registration_type|capitalize }}</td>
+          <td>{{ status_badge(r.approval_status) }}</td>
+          <td class="small text-muted">{{ r.remarks or '' }}</td>
+          <td>
+            <form class="d-flex gap-1" method="POST" action="{{ url_for('academic.correct_registration', reg_id=r.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="registration_type" class="form-select form-select-sm">{% for t in registration_types %}<option value="{{ t }}" {{ 'selected' if t == r.registration_type }}>{{ t|capitalize }}</option>{% endfor %}</select>
+              <select name="approval_status" class="form-select form-select-sm">{% for t in approval_statuses %}<option value="{{ t }}" {{ 'selected' if t == r.approval_status }}>{{ t|capitalize }}</option>{% endfor %}</select>
+              <input name="reason" class="form-control form-control-sm" placeholder="Reason (required)" required minlength="5">
+              <button class="btn btn-outline-primary btn-sm">Save</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="6" class="text-muted p-3">No registrations.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

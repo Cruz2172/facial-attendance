@@ -116,6 +116,19 @@
 {% endblock %}
 
 {% block content %}
+<div class="alert {% if active_semester %}alert-success{% else %}alert-warning{% endif %} d-flex flex-wrap justify-content-between align-items-center">
+    <div>
+        <i class="fas fa-calendar-alt me-2"></i>
+        {% if active_semester %}
+            <strong>Current period:</strong> {{ active_semester.label }}
+            {% if active_semester.registration_open %}<span class="badge bg-success ms-2">Registration open</span>
+            {% else %}<span class="badge bg-secondary ms-2">Registration closed</span>{% endif %}
+        {% else %}
+            <strong>No active semester.</strong> Create and activate an academic session and semester so lecturers can offer courses.
+        {% endif %}
+    </div>
+    <a href="{{ url_for('academic.overview') }}" class="btn btn-sm btn-outline-dark mt-2 mt-md-0">Academic management</a>
+</div>
 <div class="container-fluid mt-4">
     <!-- Welcome Section -->
     <div class="row mb-4">

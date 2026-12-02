@@ -473,6 +473,36 @@
         </div>
     </div>
 
+    <!-- Registered courses (current semester) -->
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
+            <h5 class="mb-0"><i class="fas fa-book-open"></i> My courses
+                {% if shown_semester %}<small class="text-muted">&middot; {{ shown_semester.label }}{% if shown_semester.status != 'active' %} (ended){% endif %}</small>{% endif %}</h5>
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('courses.enroll_with_token') }}" class="btn btn-sm btn-primary">Add courses</a>
+                <a href="{{ url_for('courses.carryover') }}" class="btn btn-sm btn-outline-primary">Carryover</a>
+                <a href="{{ url_for('student.student_courses') }}" class="btn btn-sm btn-outline-secondary">All semesters</a>
+            </div>
+        </div>
+        <div class="card-body">
+            {% if student_profile and student_profile.level %}<p class="small text-muted mb-2">Your level: <strong>{{ student_profile.level }}</strong></p>{% endif %}
+            {% if registrations %}
+            <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Course</th><th>Type</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                {% for r in registrations %}
+                <tr><td><strong>{{ r.offering.course.course_code }}</strong> <span class="text-muted small">{{ r.offering.course.course_name }}</span></td>
+                    <td>{{ r.registration_type|capitalize }}</td>
+                    <td><span class="badge bg-{{ 'success' if r.approval_status == 'approved' else 'warning' if r.approval_status == 'pending' else 'secondary' }}">{{ r.approval_status|capitalize }}</span></td>
+                    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('student.student_course_detail', offering_id=r.course_offering_id) }}">Attendance</a></td></tr>
+                {% endfor %}
+                </tbody></table></div>
+            {% else %}
+            <p class="text-muted mb-0">You are not registered for any course this semester. Enter your lecturer's code under <strong>Add courses</strong>.</p>
+            {% endif %}
+        </div>
+    </div>
+
     <!-- Quick Info Cards -->
     <div class="row mt-4">
         <div class="col-md-4">
@@ -480,8 +510,8 @@
                 <div class="info-icon mx-auto">
                     <i class="fas fa-link"></i>
                 </div>
-                <h6>Teacher Invite</h6>
-                <p>Register using the link provided by your teacher to get enrolled in your courses.</p>
+                <h6>Course Registration Link</h6>
+                <p>Open the registration link your lecturer shares for each course to register for it.</p>
             </div>
         </div>
         <div class="col-md-4">

@@ -11,10 +11,11 @@ from ..decorators import login_required
 from ..audit import audit
 from ..timeutil import utcnow, now_local
 from ..models import (
-    User, Student, Course, CourseEnrollment, CourseEnrollmentRequest,
-    AttendanceSession, CourseAttendanceRecord, InviteCode, CourseEnrollmentToken
+    User, Student, StudentCourseRegistration,
+    AttendanceSession, CourseAttendanceRecord,
 )
-from ..utils import invalidate_face_cache, invalidate_course_roster_cache
+from ..services import academic
+from ..utils import invalidate_face_cache
 from ..face_core import FaceBusy, serialize_encodings
 from ..services.enrollment import (
     EnrollmentError, validate_enrollment_form, check_not_already_enrolled,
@@ -59,16 +60,59 @@ def student_dashboard():
 
         invite_code = request.args.get('code', '')
 
+        registrations = _my_registrations(user.id)             # newest semester first
+        running = academic.get_active_semester()
+        if running:
+            current_regs = [r for r in registrations if r.offering.semester_id == running.id]
+        elif registrations:                                     # nothing running: show the latest semester, marked as ended
+            latest = registrations[0].offering.semester_id
+            current_regs = [r for r in registrations if r.offering.semester_id == latest]
+        else:
+            current_regs = []
+        shown_semester = current_regs[0].offering.semester if current_regs else running
+
         return render_template('student/dashboard.html',
                              user=user,
+                             student_profile=student_profile,
                              has_face_enrolled=has_face_enrolled,
                              invite_code=invite_code,
+                             registrations=current_regs,
+                             shown_semester=shown_semester,
+                             total_registrations=len(registrations),
                              now=now_local())
 
     except Exception:
         current_app.logger.exception("Student dashboard error")
         flash('Error loading student dashboard. Please try again.', 'danger')
         return redirect(url_for('main.home'))
+
+
+def _my_registrations(user_id, only_approved=False):
+    """The student's registrations, newest semester first."""
+    q = StudentCourseRegistration.query.filter_by(student_id=user_id)
+    if only_approved:
+        q = q.filter_by(approval_status='approved')
+    regs = q.all()
+    regs.sort(key=lambda r: (r.offering.semester.start_date, r.id), reverse=True)
+    return regs
+
+
+def _attendance_counts(user_id, offering_ids):
+    """{offering_id: (attended, total_sessions)} in two queries."""
+    totals, attended = {}, {}
+    if not offering_ids:
+        return {}
+    for oid, n in db.session.query(AttendanceSession.course_offering_id, func.count(AttendanceSession.id)
+                                   ).filter(AttendanceSession.course_offering_id.in_(offering_ids)
+                                            ).group_by(AttendanceSession.course_offering_id).all():
+        totals[oid] = n
+    for oid, n in db.session.query(AttendanceSession.course_offering_id, func.count(CourseAttendanceRecord.id)
+                                   ).join(CourseAttendanceRecord, CourseAttendanceRecord.session_id == AttendanceSession.id
+                                          ).filter(CourseAttendanceRecord.student_id == user_id,
+                                                   AttendanceSession.course_offering_id.in_(offering_ids)
+                                                   ).group_by(AttendanceSession.course_offering_id).all():
+        attended[oid] = n
+    return {oid: (attended.get(oid, 0), totals.get(oid, 0)) for oid in offering_ids}
 
 
 @student_bp.route('/student/courses')
@@ -79,43 +123,17 @@ def student_courses():
             flash('Access denied.', 'danger')
             return redirect(url_for('main.dashboard'))
 
-        user = User.query.get(session['user_id'])
+        regs = _my_registrations(session['user_id'])
+        counts = _attendance_counts(session['user_id'], [r.course_offering_id for r in regs])
 
-        enrollments = CourseEnrollment.query.filter_by(
-            student_id=user.id,
-            status='active'
-        ).all()
+        rows = []
+        for r in regs:
+            attended, total = counts.get(r.course_offering_id, (0, 0))
+            rows.append({'registration': r, 'offering': r.offering, 'course': r.offering.course,
+                         'attended': attended, 'total_sessions': total,
+                         'percentage': round((attended / total) * 100, 2) if total else 0})
 
-        course_ids = [e.course_id for e in enrollments]
-        courses_map = {}
-        if course_ids:
-            courses_map = {c.id: c for c in Course.query.filter(Course.id.in_(course_ids)).all()}
-        courses = [courses_map[cid] for cid in course_ids if cid in courses_map]
-
-        course_stats = {}
-        for course in courses:
-            course_sessions = AttendanceSession.query.filter_by(course_id=course.id).all()
-            session_ids = [s.id for s in course_sessions]
-            total = len(session_ids)
-
-            attended = 0
-            if session_ids:
-                attended = CourseAttendanceRecord.query.filter(
-                    CourseAttendanceRecord.student_id == user.id,
-                    CourseAttendanceRecord.session_id.in_(session_ids)
-                ).count()
-
-            percentage = round((attended / total) * 100, 2) if total > 0 else 0
-
-            course_stats[course.id] = {
-                'total_sessions': total,
-                'attended': attended,
-                'percentage': percentage
-            }
-
-        return render_template('student/my_courses.html',
-                             courses=courses,
-                             course_stats=course_stats)
+        return render_template('student/my_course.html', rows=rows, active_semester=academic.get_active_semester())
 
     except Exception:
         current_app.logger.exception("Student courses error")
@@ -123,31 +141,24 @@ def student_courses():
         return redirect(url_for('main.dashboard'))
 
 
-@student_bp.route('/student/course/<int:course_id>')
+@student_bp.route('/student/course/<int:offering_id>')
 @login_required
-def student_course_detail(course_id):
+def student_course_detail(offering_id):
     try:
         if session.get('user_role') != 'student':
             flash('Access denied.', 'danger')
             return redirect(url_for('main.dashboard'))
 
-        course = Course.query.get_or_404(course_id)
-        user = User.query.get(session['user_id'])
-
-        enrollment = CourseEnrollment.query.filter_by(
-            student_id=user.id,
-            course_id=course_id,
-            status='active'
-        ).first()
-
-        if not enrollment:
-            flash('You are not enrolled in this course.', 'danger')
+        user = db.session.get(User, session['user_id'])
+        reg = StudentCourseRegistration.query.filter_by(
+            student_id=user.id, course_offering_id=offering_id).first()
+        if not reg:
+            flash('You are not registered for this course.', 'danger')
             return redirect(url_for('student.student_courses'))
+        offering = reg.offering
 
         course_sessions = AttendanceSession.query.filter_by(
-            course_id=course_id
-        ).order_by(AttendanceSession.session_date.desc()).all()
-
+            course_offering_id=offering_id).order_by(AttendanceSession.session_date.desc()).all()
         session_ids = [s.id for s in course_sessions]
         attended_session_ids = []
         if session_ids:
@@ -160,19 +171,12 @@ def student_course_detail(course_id):
 
         total = len(course_sessions)
         attended = len(attended_session_ids)
-        percentage = round((attended / total) * 100, 2) if total > 0 else 0
+        stats = {'total_sessions': total, 'attended': attended,
+                 'percentage': round((attended / total) * 100, 2) if total > 0 else 0}
 
-        stats = {
-            'total_sessions': total,
-            'attended': attended,
-            'percentage': percentage
-        }
-
-        return render_template('student/course_detail.html',
-                             course=course,
-                             sessions=course_sessions,
-                             attended_session_ids=attended_session_ids,
-                             stats=stats)
+        return render_template('student/course_detail.html', course=offering.course, offering=offering,
+                               registration=reg, sessions=course_sessions,
+                               attended_session_ids=attended_session_ids, stats=stats)
 
     except Exception:
         current_app.logger.exception("Student course detail error")
@@ -188,107 +192,88 @@ def student_attendance_history():
             flash('Access denied.', 'danger')
             return redirect(url_for('main.dashboard'))
 
-        user = User.query.get(session['user_id'])
+        user = db.session.get(User, session['user_id'])
 
-        course_id = request.args.get('course', type=int)
+        offering_id = request.args.get('course', type=int)        # an OFFERING id (parameter name kept for old links)
         from_date = request.args.get('from_date')
         to_date = request.args.get('to_date')
 
-        enrollments = CourseEnrollment.query.filter_by(
-            student_id=user.id,
-            status='active'
-        ).all()
-        course_ids = [e.course_id for e in enrollments]
-        courses_map = {}
-        if course_ids:
-            courses_map = {c.id: c for c in Course.query.filter(Course.id.in_(course_ids)).all()}
-        courses = [courses_map[cid] for cid in course_ids if cid in courses_map]
+        regs = _my_registrations(user.id, only_approved=True)
+        offerings = {r.course_offering_id: r.offering for r in regs}
+        # The template's course filter lists "courses"; give it one entry per offering.
+        courses = [_OfferingChoice(o) for o in offerings.values()]
 
         query = CourseAttendanceRecord.query.filter_by(student_id=user.id)
+        if offering_id:
+            session_ids = [x.id for x in AttendanceSession.query.filter_by(course_offering_id=offering_id).all()]
+            query = query.filter(CourseAttendanceRecord.session_id.in_(session_ids or [0]))
 
-        if course_id:
-            sessions_in_course = AttendanceSession.query.filter_by(course_id=course_id).all()
-            session_ids = [s.id for s in sessions_in_course]
-            query = query.filter(CourseAttendanceRecord.session_id.in_(session_ids))
-
-        from_date_obj = None
-        to_date_obj = None
-
+        from_date_obj = to_date_obj = None
         if from_date:
             try:
                 from_date_obj = datetime.strptime(from_date, '%Y-%m-%d')
                 query = query.filter(CourseAttendanceRecord.marked_at >= from_date_obj)
             except ValueError:
                 from_date_obj = None
-
         if to_date:
             try:
-                to_date_obj = datetime.strptime(to_date, '%Y-%m-%d')
-                to_date_obj = to_date_obj + timedelta(days=1)
+                to_date_obj = datetime.strptime(to_date, '%Y-%m-%d') + timedelta(days=1)
                 query = query.filter(CourseAttendanceRecord.marked_at <= to_date_obj)
             except ValueError:
                 to_date_obj = None
 
         records = query.order_by(CourseAttendanceRecord.marked_at.desc()).all()
 
-        # Only count sessions from the course being filtered on, if any,
-        # so the attendance rate matches what present_count actually measures.
-        relevant_courses = [c for c in courses if c.id == course_id] if course_id else courses
-
-        all_sessions = []
-        for course in relevant_courses:
-            sess_query = AttendanceSession.query.filter_by(course_id=course.id)
-            # Apply the same date range used to filter attendance records,
-            # so total_sessions and present_count refer to the same window.
+        relevant = [o for oid, o in offerings.items() if not offering_id or oid == offering_id]
+        total_sessions = 0
+        for off in relevant:
+            sq = AttendanceSession.query.filter_by(course_offering_id=off.id)
             if from_date_obj:
-                sess_query = sess_query.filter(AttendanceSession.session_date >= from_date_obj)
+                sq = sq.filter(AttendanceSession.session_date >= from_date_obj)
             if to_date_obj:
-                sess_query = sess_query.filter(AttendanceSession.session_date <= to_date_obj)
-            all_sessions.extend(sess_query.all())
+                sq = sq.filter(AttendanceSession.session_date <= to_date_obj)
+            total_sessions += sq.count()
 
-        total_sessions = len(all_sessions)
         present_count = len(records)
-        absent_count = total_sessions - present_count
+        absent_count = max(total_sessions - present_count, 0)
         attendance_rate = round((present_count / total_sessions) * 100, 2) if total_sessions > 0 else 0
 
-        session_ids_needed = [r.session_id for r in records]
         sessions_map = {}
-        if session_ids_needed:
-            sessions_map = {
-                s.id: s for s in AttendanceSession.query.filter(
-                    AttendanceSession.id.in_(session_ids_needed)
-                ).all()
-            }
+        needed = [r.session_id for r in records]
+        if needed:
+            sessions_map = {x.id: x for x in AttendanceSession.query.filter(AttendanceSession.id.in_(needed)).all()}
 
         formatted_records = []
         for record in records:
-            att_session = sessions_map.get(record.session_id)
-            if att_session:
-                course = courses_map.get(att_session.course_id)
+            att = sessions_map.get(record.session_id)
+            if att and att.offering:
                 formatted_records.append({
-                    'course_code': course.course_code if course else 'Unknown',
-                    'course_name': course.course_name if course else 'Unknown',
-                    'date': att_session.session_date,
-                    'time': att_session.session_time,
-                    'topic': att_session.topic,
-                    'marked_at': record.marked_at
+                    'course_code': att.offering.course.course_code,
+                    'course_name': att.offering.course.course_name,
+                    'semester': att.offering.semester.label,
+                    'date': att.session_date, 'time': att.session_time,
+                    'topic': att.topic, 'marked_at': record.marked_at,
                 })
 
         return render_template('student/attendance_history.html',
-                             records=formatted_records,
-                             courses=courses,
-                             selected_course=course_id,
-                             from_date=from_date,
-                             to_date=to_date,
-                             total_sessions=total_sessions,
-                             present_count=present_count,
-                             absent_count=absent_count,
+                             records=formatted_records, courses=courses, selected_course=offering_id,
+                             from_date=from_date, to_date=to_date, total_sessions=total_sessions,
+                             present_count=present_count, absent_count=absent_count,
                              attendance_rate=attendance_rate)
 
     except Exception as e:
         current_app.logger.error(f"Student attendance history error: {str(e)}")
         flash('Error loading attendance history.', 'danger')
         return redirect(url_for('main.dashboard'))
+
+
+class _OfferingChoice:
+    """An offering shaped like the 'course' objects the history filter expects."""
+
+    def __init__(self, offering):
+        self.id = offering.id
+        self.course_code = f'{offering.course.course_code} ({offering.semester.label})'
+        self.course_name = offering.course.course_name
 
 
 @student_bp.route('/student/profile', methods=['GET', 'POST'])
@@ -431,15 +416,8 @@ def student_attendance_stats():
             flash('Access denied.', 'danger')
             return redirect(url_for('main.dashboard'))
 
-        user = User.query.get(session['user_id'])
-
-        enrollments = CourseEnrollment.query.filter_by(
-            student_id=user.id,
-            status='active'
-        ).all()
-        course_ids = [e.course_id for e in enrollments]
-        courses = Course.query.filter(Course.id.in_(course_ids)).all() if course_ids else []
-
+        regs = _my_registrations(session['user_id'], only_approved=True)
+        courses = [_OfferingChoice(r.offering) for r in regs]
         return render_template('student/attendance_stats.html', courses=courses)
 
     except Exception:
@@ -507,7 +485,6 @@ def enroll():
     email = request.form.get('email', '').strip().lower()
     course = request.form.get('course', '').strip()
     level = request.form.get('level', '').strip()
-    invite_code = request.form.get('invite_code', '').strip()
     consent = request.form.get('consent') in ('on', 'true', '1', 'yes')
 
     try:
@@ -553,7 +530,12 @@ def enroll():
         db.session.commit()
         invalidate_face_cache()
 
-        _handle_invite_enrollment(new_student, invite_code, fullname)
+        flash(f'✅ Student "{fullname}" enrolled successfully! Your face is now registered.', 'success')
+
+        # A registration link brought them here: send them back to finish registering.
+        back = session.pop('after_enroll', None)
+        if back and back.startswith('/') and not back.startswith('//'):
+            return redirect(back)
 
         if from_dashboard == 'true':
             return redirect(url_for('student.student_dashboard'))
@@ -587,171 +569,15 @@ def enroll():
         return fail('Error during enrollment. Please try again.')
 
 
-def _handle_invite_enrollment(new_student, invite_code, fullname):
-    """Best-effort: bulk-enroll the newly face-registered student into
-    every active course of the teacher who issued the invite. A failure
-    here never blocks the enrollment that already succeeded above -- it's
-    logged and the student still gets a success message."""
-    if not invite_code:
-        flash(f'✅ Student "{fullname}" enrolled successfully! Your face is now registered.', 'success')
-        return
-
-    try:
-        invite = InviteCode.query.filter_by(
-            code=invite_code, is_teacher_invite=True, used=False
-        ).first()
-
-        if not invite:
-            flash(f'✅ Student "{fullname}" enrolled successfully!', 'success')
-            return
-
-        teacher = User.query.get(invite.created_by)
-        if not teacher:
-            flash(f'✅ Student "{fullname}" enrolled successfully!', 'success')
-            return
-
-        teacher_courses = Course.query.filter_by(teacher_id=teacher.id, is_active=True).all()
-        enrolled_count = 0
-        for course_obj in teacher_courses:
-            existing = CourseEnrollment.query.filter_by(
-                student_id=new_student.user_id, course_id=course_obj.id
-            ).first()
-            if not existing:
-                db.session.add(CourseEnrollment(
-                    student_id=new_student.user_id,
-                    course_id=course_obj.id,
-                    enrolled_at=utcnow(),
-                    status='active'
-                ))
-                enrolled_count += 1
-
-        if enrolled_count > 0:
-            db.session.commit()
-            invalidate_course_roster_cache()
-            flash(f'✅ Student "{fullname}" enrolled successfully and added to {enrolled_count} course(s)!', 'success')
-        else:
-            flash(f'✅ Student "{fullname}" enrolled successfully!', 'success')
-
-    except Exception:
-        current_app.logger.exception("Error enrolling in courses via invite")
-        flash(f'✅ Student "{fullname}" enrolled successfully!', 'success')
-
-
 # ─────────────────────────────────────────────
-# Student Course Enrollment (browse / request)
+# Course registration entry points
 # ─────────────────────────────────────────────
 
 @student_bp.route('/courses/browse')
 @login_required
 def browse_courses():
-    try:
-        if session.get('user_role') != 'student':
-            flash('Only students can browse courses.', 'danger')
-            return redirect(url_for('main.dashboard'))
-
-        courses = Course.query.filter_by(is_active=True).all()
-
-        enrolled_course_ids = [e.course_id for e in CourseEnrollment.query.filter_by(
-            student_id=session['user_id'], status='active'
-        ).all()]
-
-        requested_course_ids = [r.course_id for r in CourseEnrollmentRequest.query.filter_by(
-            student_id=session['user_id'], status='pending'
-        ).all()]
-
-        rejected_course_ids = [r.course_id for r in CourseEnrollmentRequest.query.filter_by(
-            student_id=session['user_id'], status='rejected'
-        ).all()]
-
-        rejected_requests = CourseEnrollmentRequest.query.filter_by(
-            student_id=session['user_id'], status='rejected'
-        ).all()
-        rejected_remarks = {r.course_id: r.remarks for r in rejected_requests if r.remarks}
-
-        course_tokens = {}
-        for course in courses:
-            token = CourseEnrollmentToken.query.filter_by(
-                course_id=course.id,
-                is_active=True
-            ).first()
-            if token and token.is_valid():
-                course_tokens[course.id] = token.token_code
-
-        direct_enroll_course_ids = list(course_tokens.keys())
-
-        return render_template('courses/browse_courses.html',
-                             courses=courses,
-                             enrolled_course_ids=enrolled_course_ids,
-                             requested_course_ids=requested_course_ids,
-                             rejected_course_ids=rejected_course_ids,
-                             rejected_remarks=rejected_remarks,
-                             course_tokens=course_tokens,
-                             direct_enroll_course_ids=direct_enroll_course_ids)
-
-    except Exception:
-        current_app.logger.exception("Error browsing courses")
-        flash('Error loading courses.', 'danger')
-        return redirect(url_for('main.dashboard'))
-
-
-@student_bp.route('/courses/request-enrollment/<int:course_id>', methods=['POST'])
-@login_required
-def request_course_enrollment(course_id):
-    try:
-        if session.get('user_role') != 'student':
-            flash('Only students can enroll in courses.', 'danger')
-            return redirect(url_for('main.dashboard'))
-
-        course = Course.query.get_or_404(course_id)
-
-        if not course.is_active:
-            flash('This course is not currently accepting enrollments.', 'danger')
-            return redirect(url_for('student.browse_courses'))
-
-        existing_enrollment = CourseEnrollment.query.filter_by(
-            student_id=session['user_id'],
-            course_id=course_id
-        ).first()
-
-        if existing_enrollment:
-            flash('You are already enrolled in this course!', 'warning')
-            return redirect(url_for('student.browse_courses'))
-
-        existing_request = CourseEnrollmentRequest.query.filter_by(
-            student_id=session['user_id'],
-            course_id=course_id,
-            status='pending'
-        ).first()
-
-        if existing_request:
-            flash('You already have a pending enrollment request for this course.', 'info')
-            return redirect(url_for('student.browse_courses'))
-
-        rejected_request = CourseEnrollmentRequest.query.filter_by(
-            student_id=session['user_id'],
-            course_id=course_id,
-            status='rejected'
-        ).first()
-
-        if rejected_request:
-            flash('Your previous enrollment request was rejected. Please contact the teacher.', 'warning')
-            return redirect(url_for('student.browse_courses'))
-
-        request_obj = CourseEnrollmentRequest(
-            student_id=session['user_id'],
-            course_id=course_id,
-            status='pending',
-            requested_at=utcnow()
-        )
-
-        db.session.add(request_obj)
-        db.session.commit()
-
-        flash(f'Enrollment request sent for {course.course_code} - {course.course_name}. Waiting for teacher approval.', 'success')
-
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Error requesting enrollment")
-        flash('Error submitting enrollment request. Please try again.', 'danger')
-
-    return redirect(url_for('student.browse_courses'))
+    """Students no longer browse the catalogue: the lecturer's registration link
+    (or the code printed with it) is the way into a course."""
+    flash('To register for a course, open the registration link your lecturer shared, '
+          'or enter the code from that link here.', 'info')
+    return redirect(url_for('courses.enroll_with_token'))

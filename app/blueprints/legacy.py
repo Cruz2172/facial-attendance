@@ -5,9 +5,10 @@ from sqlalchemy.orm import defer
 from ..extensions import db
 from ..decorators import login_required, teacher_or_admin_required
 from ..models import (
-    User, Student, Course, CourseEnrollment, AttendanceSession,
+    User, Student, CourseOffering, StudentCourseRegistration, AttendanceSession,
     CourseAttendanceRecord
 )
+from ..services import academic
 from ..utils import (
     HAS_FACE, query_students_by_user_ids, query_users_by_ids, get_active_session_for_today
 )
@@ -27,57 +28,43 @@ def mark_attendance():
 
         student_profile = Student.query.filter_by(user_id=user.id).first()
 
-        courses = []
+        # "courses" here are OFFERINGS: a course in the semester it is being taught.
+        # Only offerings that are open for teaching can take attendance.
         if user.role == 'student':
-            enrollments = CourseEnrollment.query.filter_by(
-                student_id=user.id,
-                status='active'
-            ).all()
-            for e in enrollments:
-                course = Course.query.get(e.course_id)
-                if course:
-                    courses.append(course)
-        elif user.role == 'teacher':
-            courses = Course.query.filter_by(teacher_id=user.id, is_active=True).all()
-        elif user.role == 'admin':
-            courses = Course.query.filter_by(is_active=True).all()
+            courses = [r.offering for r in StudentCourseRegistration.query.filter_by(
+                student_id=user.id, approval_status='approved').all() if r.offering.is_teaching_open]
+        elif user.role in ('teacher', 'admin'):
+            courses = [o for o in academic.offerings_for(user) if o.is_teaching_open]
         else:
             flash('Invalid user role.', 'danger')
             return redirect(url_for('main.dashboard'))
+        courses.sort(key=lambda o: o.course.course_code)
 
-        selected_course_id = request.args.get('course', type=int)
+        selected_course_id = request.args.get('course', type=int)      # an OFFERING id
         selected_course = None
         active_session = None
         recent_attendance = []
 
         if selected_course_id:
-            candidate_course = Course.query.get(selected_course_id)
-            if not candidate_course:
+            candidate = db.session.get(CourseOffering, selected_course_id)
+            if not candidate:
                 flash('That course could not be found.', 'warning')
             else:
                 access_ok = True
                 if user.role == 'student':
-                    enrollment = CourseEnrollment.query.filter_by(
-                        student_id=user.id,
-                        course_id=selected_course_id,
-                        status='active'
-                    ).first()
-                    if not enrollment:
+                    if not academic.is_registered_and_approved(user.id, candidate.id):
                         access_ok = False
-                        flash(
-                            f'You do not have an active enrollment in '
-                            f'{candidate_course.course_code} - {candidate_course.course_name}, '
-                            f'so attendance can\'t be marked for it yet. If a teacher told you '
-                            f'this request was approved, check Browse Courses or contact them -- '
-                            f'the enrollment record may not have been created correctly.',
-                            'warning'
-                        )
-                elif user.role == 'teacher' and candidate_course.teacher_id != user.id:
+                        flash(f'You are not registered (or not yet approved) for {candidate.label}, '
+                              f'so attendance cannot be marked for it.', 'warning')
+                elif not academic.can_manage_offering(user, candidate):
                     access_ok = False
                     flash('You can only mark attendance for your own courses.', 'danger')
+                elif not candidate.is_teaching_open:
+                    access_ok = False
+                    flash(f'{candidate.label} is closed, so attendance can no longer be taken.', 'warning')
 
                 if access_ok:
-                    selected_course = candidate_course
+                    selected_course = candidate
 
         if not selected_course and courses:
             selected_course = courses[0]
@@ -165,23 +152,16 @@ def attendance_stats():
 @teacher_or_admin_required
 def get_students():
     """List students. Admins see everyone; teachers only see students
-    actively enrolled in one of their own courses."""
+    registered (approved) in one of their own course offerings."""
     try:
         user = User.query.get(session['user_id'])
 
         if user.role == 'teacher':
-            teacher_courses = Course.query.filter_by(teacher_id=user.id).all()
-            course_ids = [c.id for c in teacher_courses]
-
-            if course_ids:
-                enrollments = CourseEnrollment.query.filter(
-                    CourseEnrollment.course_id.in_(course_ids),
-                    CourseEnrollment.status == 'active'
-                ).all()
-                student_user_ids = [e.student_id for e in enrollments]
-                students = query_students_by_user_ids(student_user_ids)
-            else:
-                students = []
+            student_user_ids = [r[0] for r in db.session.query(StudentCourseRegistration.student_id).join(
+                CourseOffering, CourseOffering.id == StudentCourseRegistration.course_offering_id
+            ).filter(CourseOffering.lecturer_id == user.id,
+                     StudentCourseRegistration.approval_status == 'approved').distinct().all()]
+            students = query_students_by_user_ids(student_user_ids) if student_user_ids else []
 
             return jsonify([{
                 'student_id': s.student_id,
@@ -221,9 +201,10 @@ def search_students():
         if user.role == 'teacher':
             # Filtered in SQL (a sub-select), not by loading every student into Python.
             allowed = (
-                select(CourseEnrollment.student_id)
-                .join(Course, Course.id == CourseEnrollment.course_id)
-                .where(Course.teacher_id == user.id, CourseEnrollment.status == 'active')
+                select(StudentCourseRegistration.student_id)
+                .join(CourseOffering, CourseOffering.id == StudentCourseRegistration.course_offering_id)
+                .where(CourseOffering.lecturer_id == user.id,
+                       StudentCourseRegistration.approval_status == 'approved')
             )
             query = query.filter(Student.user_id.in_(allowed))
 

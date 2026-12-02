@@ -9,7 +9,7 @@ from .face_cache import (          # re-exported: other modules import these fro
     invalidate_face_cache, invalidate_course_roster_cache,
 )
 from .models import (
-    Student, User, CourseEnrollment,
+    Student, User, StudentCourseRegistration,
     CourseAttendanceRecord, AttendanceSession
 )
 from .timeutil import today_local
@@ -78,14 +78,14 @@ def count_attendance_records_by_student_and_sessions(student_id, session_ids):
 # Sessions
 # ─────────────────────────────────────────────
 
-def get_active_session_for_today(course_id):
-    """Returns the course's active session if dated today (app timezone),
+def get_active_session_for_today(offering_id):
+    """Returns the offering's active session if dated today (app timezone),
     else None.
 
     A session left open past its own day is auto-closed so the camera can't
     keep writing into yesterday's session. Uses the app timezone (not the
     server's) so a lecture does not "roll over" at the wrong hour."""
-    active = AttendanceSession.query.filter_by(course_id=course_id, status='active').first()
+    active = AttendanceSession.query.filter_by(course_offering_id=offering_id, status='active').first()
     if not active:
         return None
 
@@ -137,29 +137,22 @@ def decode_image_from_base64(data_url, max_dim=None):
         return None, None
 
 
-def build_course_attendance_rows(course):
-    """Shared by /attendance-report and the printable per-course view so
+def build_course_attendance_rows(offering):
+    """Shared by /attendance-report and the printable per-offering view so
     the numbers can never drift between the two pages."""
     from sqlalchemy import func
 
-    enrollments = CourseEnrollment.query.filter_by(
-        course_id=course.id,
-        status='active'
-    ).all()
-    enrolled_user_ids = [e.student_id for e in enrollments]
+    regs = StudentCourseRegistration.query.filter_by(
+        course_offering_id=offering.id, approval_status='approved').all()
+    reg_type = {r.student_id: r.registration_type for r in regs}
+    registered_user_ids = list(reg_type)
 
-    face_enrolled_ids = set()
-    if enrolled_user_ids:
-        face_enrolled_ids = {
-            s.user_id for s in query_students_by_user_ids(enrolled_user_ids)
-        }
+    face_registered = query_students_by_user_ids(registered_user_ids)
+    student_profiles_by_uid = {s.user_id: s for s in face_registered}
 
-    sessions = AttendanceSession.query.filter_by(course_id=course.id).all()
+    sessions = AttendanceSession.query.filter_by(course_offering_id=offering.id).all()
     session_ids = [s.id for s in sessions]
     total_sessions = len(sessions)
-
-    face_registered_ids = [uid for uid in enrolled_user_ids if uid in face_enrolled_ids]
-    student_profiles_by_uid = {s.user_id: s for s in query_students_by_user_ids(face_registered_ids)}
 
     attended_counts = {}
     if session_ids:
@@ -174,7 +167,7 @@ def build_course_attendance_rows(course):
                 attended_counts[uid] = attended_counts.get(uid, 0) + cnt
 
     student_rows = []
-    for uid in face_registered_ids:
+    for uid in registered_user_ids:
         student_profile = student_profiles_by_uid.get(uid)
         if not student_profile:
             continue
@@ -186,6 +179,8 @@ def build_course_attendance_rows(course):
             'student_id': student_profile.student_id,
             'fullname': student_profile.fullname,
             'email': student_profile.email,
+            'level': student_profile.level,
+            'registration_type': reg_type[uid],
             'attended': attended,
             'total': total_sessions,
             'percentage': percentage

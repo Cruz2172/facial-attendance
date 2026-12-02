@@ -194,7 +194,7 @@
                             <a href="{{ url_for('courses.create_course') }}" class="alert-link">Create a course</a> to start marking attendance.
                         {% else %}
                             You are not enrolled in any courses.
-                            <a href="{{ url_for('student.browse_courses') }}" class="alert-link">Browse courses</a> to enroll.
+                            <a href="{{ url_for('courses.enroll_with_token') }}" class="alert-link">Add a course</a> to register.
                         {% endif %}
                     </div>
                 </div>
@@ -230,7 +230,7 @@
                                     <i class="fas fa-circle me-1"></i> No Active Session
                                 </span>
                                 {% if user.role in ('teacher', 'admin') %}
-                                <a href="{{ url_for('courses.start_attendance_session', course_id=selected_course.id) }}"
+                                <a href="{{ url_for('courses.start_attendance_session', offering_id=selected_course.id) }}"
                                    class="btn btn-success btn-sm ms-2">
                                     <i class="fas fa-play me-1"></i> Start Session
                                 </a>

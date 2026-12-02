@@ -6,6 +6,7 @@ dlib is replaced by tiny fakes, so these run fast and need no camera/GPU:
 """
 import base64
 import importlib
+from datetime import date
 import json
 import os
 
@@ -28,7 +29,8 @@ from app.bootstrap import init_database  # noqa: E402
 from app.config import Config  # noqa: E402
 from app.extensions import db  # noqa: E402
 from app.models import (  # noqa: E402
-    AttendanceSession, AuditLog, Course, CourseAttendanceRecord, CourseEnrollment, Student, User,
+    AcademicSession, AttendanceSession, AuditLog, Course, CourseAssignment, CourseAttendanceRecord,
+    CourseOffering, Semester, Student, StudentCourseRegistration, User,
 )
 
 courses_mod = importlib.import_module('app.blueprints.courses')
@@ -85,20 +87,36 @@ def build():
         alice = make_user('alice@uni.edu', 'Alice', 'student')
         bob = make_user('bob@uni.edu', 'Bob', 'student')
         carol = make_user('carol@uni.edu', 'Carol', 'student')   # has a face, NOT in the course
-        course = Course(course_code='CS101', course_name='Intro', teacher_id=teacher.id, is_active=True)
+        course = Course(course_code='CS101', course_name='Intro', teacher_id=teacher.id, is_active=True,
+                        academic_level='100', credit_units=3)
         db.session.add(course)
         db.session.flush()
+        db.session.add(CourseAssignment(course_id=course.id, lecturer_id=teacher.id))
+        ses = AcademicSession(name='2026/2027', start_date=date(2026, 9, 1), end_date=date(2027, 7, 31),
+                              status='active')
+        db.session.add(ses)
+        db.session.flush()
+        sem = Semester(academic_session_id=ses.id, semester_name='First Semester',
+                       start_date=date(2026, 9, 1), end_date=date(2027, 1, 31), status='active',
+                       registration_open=True)
+        db.session.add(sem)
+        db.session.flush()
+        offering = CourseOffering(course_id=course.id, lecturer_id=teacher.id, semester_id=sem.id, status='open')
+        db.session.add(offering)
+        db.session.flush()
         for u in (alice, bob):
-            db.session.add(CourseEnrollment(student_id=u.id, course_id=course.id, status='active'))
+            db.session.add(StudentCourseRegistration(student_id=u.id, course_offering_id=offering.id,
+                                                     registration_type='regular', approval_status='approved'))
         make_student(alice, 'A001', ENC['alice'])
         make_student(bob, 'B002', ENC['bob'])
         make_student(carol, 'C003', ENC['carol'])
-        sess = AttendanceSession(course_id=course.id, topic='Week 1', status='active',
+        sess = AttendanceSession(course_id=course.id, course_offering_id=offering.id, topic='Week 1', status='active',
                                  created_by=teacher.id, session_token='TOK123')
         db.session.add(sess)
         db.session.commit()
         ids = dict(teacher=teacher.id, other=other_teacher.id, alice=alice.id, bob=bob.id,
-                   carol=carol.id, course=course.id, session=sess.id)
+                   carol=carol.id, course=course.id, offering=offering.id, semester=sem.id,
+                   academic_session=ses.id, session=sess.id)
     return app, ids
 
 
@@ -146,7 +164,7 @@ def test_unknown_face_and_not_enrolled_are_rejected(monkeypatch):
     assert r.get_json()['success'] is False and 'not recognized' in r.get_json()['message']
 
     r = scan(c, monkeypatch, ids['session'], ENC['carol'])
-    assert 'not enrolled' in r.get_json()['message']
+    assert 'not registered' in r.get_json()['message']
 
 
 def test_only_the_course_teacher_can_scan(monkeypatch):
@@ -244,7 +262,7 @@ def test_other_teacher_cannot_manual_mark():
 def test_database_allows_only_one_active_session_per_course():
     app, ids = build()
     with app.app_context():
-        db.session.add(AttendanceSession(course_id=ids['course'], topic='dup', status='active',
+        db.session.add(AttendanceSession(course_id=ids['course'], course_offering_id=ids['offering'], topic='dup', status='active',
                                          created_by=ids['teacher'], session_token='DUP999'))
         with pytest.raises(IntegrityError):
             db.session.commit()
@@ -396,7 +414,7 @@ def test_five_photo_enrollment_stores_templates_and_the_student_can_be_scanned(m
 
     with app.app_context():
         gina = make_user('gina@uni.edu', 'Gina', 'student')
-        db.session.add(CourseEnrollment(student_id=gina.id, course_id=ids['course'], status='active'))
+        db.session.add(StudentCourseRegistration(student_id=gina.id, course_offering_id=ids['offering'], approval_status='approved'))
         db.session.commit()
         gina_id = gina.id
 
@@ -481,7 +499,7 @@ def test_a_pose_template_matches_when_the_frontal_photo_alone_would_not(monkeypa
 
     with app.app_context():
         kim = make_user('kim@uni.edu', 'Kim', 'student')
-        db.session.add(CourseEnrollment(student_id=kim.id, course_id=ids['course'], status='active'))
+        db.session.add(StudentCourseRegistration(student_id=kim.id, course_offering_id=ids['offering'], approval_status='approved'))
         make_multi_student(kim, 'K444', [frontal, turned])
         db.session.commit()
         face_cache.invalidate_face_cache()
@@ -500,7 +518,7 @@ def test_many_templates_of_one_person_never_cause_an_ambiguous_result(monkeypatc
 
     with app.app_context():
         lee = make_user('lee@uni.edu', 'Lee', 'student')
-        db.session.add(CourseEnrollment(student_id=lee.id, course_id=ids['course'], status='active'))
+        db.session.add(StudentCourseRegistration(student_id=lee.id, course_offering_id=ids['offering'], approval_status='approved'))
         make_multi_student(lee, 'L666', templates)
         db.session.commit()
         face_cache.invalidate_face_cache()
@@ -516,7 +534,7 @@ def test_legacy_single_encoding_students_still_work_next_to_multi_template_stude
     base = np.random.default_rng(41).normal(0, 0.09, 128)
     with app.app_context():
         mo = make_user('mo@uni.edu', 'Mo', 'student')
-        db.session.add(CourseEnrollment(student_id=mo.id, course_id=ids['course'], status='active'))
+        db.session.add(StudentCourseRegistration(student_id=mo.id, course_offering_id=ids['offering'], approval_status='approved'))
         make_multi_student(mo, 'M777', [base, base + 0.2 * orthonormal(1)[0]])
         db.session.commit()
         face_cache.invalidate_face_cache()

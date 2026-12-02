@@ -67,11 +67,11 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                     <div class="col-md-4">
-                        <label for="course_id" class="form-label">Select Course</label>
-                        <select class="form-select" id="course_id" name="course_id" required>
+                        <label for="offering_id" class="form-label">Select Course</label>
+                        <select class="form-select" id="offering_id" name="offering_id" required>
                             <option value="">Choose a course...</option>
                             {% for course in teacher_courses %}
-                            <option value="{{ course.id }}">{{ course.course_code }} - {{ course.course_name }}</option>
+                            <option value="{{ course.id }}">{{ course.course_code }} - {{ course.course_name }} ({{ course.semester.label }})</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -122,21 +122,21 @@
         {% if active_links %}
             <div id="activeLinksList">
                 {% for link in active_links %}
-                <div class="card link-card" data-course-id="{{ link.course.id }}">
+                <div class="card link-card" data-course-id="{{ link.offering.id }}">
                     <div class="card-body">
                         <div class="row align-items-center">
                             <div class="col-md-2">
                                 <div class="token-code">{{ link.token_code }}</div>
                             </div>
                             <div class="col-md-3">
-                                <div><strong>{{ link.course.course_code }}</strong></div>
+                                <div><strong>{{ link.course.course_code }}</strong> <span class="text-muted small">{{ link.offering.semester.label }}</span></div>
                                 <div class="text-muted small">{{ link.course.course_name }}</div>
                             </div>
                             <div class="col-md-2">
                                 <div>Uses: {{ link.used_count }}/{{ link.max_uses }}</div>
                                 <div class="progress usage-bar">
-                                    <div class="progress-bar {{ 'bg-success' if link.used_count/link.max_uses < 0.8 else 'bg-warning' if link.used_count/link.max_uses < 0.95 else 'bg-danger' }}"
-                                         style="width: {{ (link.used_count/link.max_uses)*100 }}%">
+                                    <div class="progress-bar {{ 'bg-success' if link.ratio < 0.8 else 'bg-warning' if link.ratio < 0.95 else 'bg-danger' }}"
+                                         style="width: {{ link.ratio*100 }}%">
                                     </div>
                                 </div>
                             </div>
@@ -154,6 +154,11 @@
                                         data-course="{{ link.course.course_code }}">
                                     <i class="fas fa-copy"></i> Copy
                                 </button>
+                                <form method="POST" class="d-inline" action="{{ url_for('offerings.revoke_link', offering_id=link.offering.id, token_id=link.id) }}"
+                                      onsubmit="return confirm('Revoke this link? Students will no longer be able to use it.')">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button class="btn btn-sm btn-outline-danger">Revoke</button>
+                                </form>
                             </div>
                         </div>
                     </div>
@@ -169,18 +174,18 @@
         <h4 class="mb-3 mt-4">Expired Links</h4>
         <div id="expiredLinksList">
             {% for link in expired_links %}
-            <div class="card link-card expired" data-course-id="{{ link.course.id }}">
+            <div class="card link-card expired" data-course-id="{{ link.offering.id }}">
                 <div class="card-body">
                     <div class="row align-items-center">
                         <div class="col-md-2">
                             <div class="token-code text-muted">{{ link.token_code }}</div>
                         </div>
                         <div class="col-md-3">
-                            <div><strong>{{ link.course.course_code }}</strong></div>
+                            <div><strong>{{ link.course.course_code }}</strong> <span class="text-muted small">{{ link.offering.semester.label }}</span></div>
                             <div class="text-muted small">{{ link.course.course_name }}</div>
                         </div>
                         <div class="col-md-3">
-                            <span class="badge bg-danger">Expired</span>
+                            <span class="badge bg-danger">{{ "Revoked" if link.revoked else "Expired" }}</span>
                             <div class="text-muted small">
                                 Used: {{ link.used_count }}/{{ link.max_uses }}
                             </div>

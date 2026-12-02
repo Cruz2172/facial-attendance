@@ -13,49 +13,38 @@ from werkzeug.security import generate_password_hash
 
 from .extensions import db
 from .face_cache import ensure_state_rows
-from .models import User, Student, Course
+from .models import User, Student, Course, CourseOffering
+from .services import academic_migration
 from .timeutil import utcnow
 
 # CREATE ... IF NOT EXISTS works on both PostgreSQL and SQLite and, unlike
 # db.create_all(), also adds indexes to tables that already exist.
 _INDEX_STATEMENTS = [
-    # At most one active session per course (race-proof "start session").
-    ("one active session per course",
-     "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_active_session_per_course "
-     "ON attendance_sessions (course_id) WHERE status = 'active'"),
+    # The one-active-session-per-offering unique index is created by
+    # services.academic_migration (it needs the offering column to exist first).
     ("session lookup by course",
      "CREATE INDEX IF NOT EXISTS idx_sessions_course_status "
      "ON attendance_sessions (course_id, status)"),
+    ("session lookup by offering",
+     "CREATE INDEX IF NOT EXISTS idx_sessions_offering_status "
+     "ON attendance_sessions (course_offering_id, status)"),
     ("attendance lookup by student",
      "CREATE INDEX IF NOT EXISTS idx_car_student "
      "ON course_attendance_records (student_id)"),
     ("audit log by date",
      "CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log (created_at)"),
+    ("registrations by offering",
+     "CREATE INDEX IF NOT EXISTS idx_reg_offering_status "
+     "ON student_course_registrations (course_offering_id, approval_status)"),
+    ("registrations by student",
+     "CREATE INDEX IF NOT EXISTS idx_reg_student ON student_course_registrations (student_id)"),
+    ("offerings by semester",
+     "CREATE INDEX IF NOT EXISTS idx_offering_semester ON course_offerings (semester_id)"),
+    ("offerings by lecturer",
+     "CREATE INDEX IF NOT EXISTS idx_offering_lecturer ON course_offerings (lecturer_id)"),
+    ("links by offering",
+     "CREATE INDEX IF NOT EXISTS idx_token_offering ON course_enrollment_tokens (course_offering_id)"),
 ]
-
-
-# Columns added after the first release. db.create_all() creates NEW tables but
-# never adds columns to existing ones, so they are added here (idempotent).
-_NEW_COLUMNS = [
-    ('courses', 'concluded_at', 'TIMESTAMP'),
-    ('courses', 'concluded_by', 'INTEGER'),
-]
-
-
-def _add_missing_columns(log):
-    try:
-        inspector = inspect(db.engine)
-        for table, column, ddl in _NEW_COLUMNS:
-            existing = {c['name'] for c in inspector.get_columns(table)}
-            if column in existing:
-                continue
-            db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}'))
-            db.session.commit()
-            log(f'  + added column {table}.{column}')
-    except Exception as exc:
-        db.session.rollback()
-        log(f"  ! Could not add new columns: {exc}")
-        raise
 
 
 def _create_indexes(log):
@@ -66,20 +55,20 @@ def _create_indexes(log):
         except Exception as exc:
             db.session.rollback()
             log(f"  ! Could not create index'{label}': {exc}")
-            if 'active session' in label:
-                log("    (If this says duplicate key: a course has two ACTIVE sessions. "
-                    "End the extra one, then re-run init-db.)")
 
 
 def init_database(app, log=print):
     """Create tables, indexes, counters and the admin account."""
     with app.app_context():
         try:
-            db.create_all()
             log('=' * 50)
+            academic_migration.rename_legacy_semesters_table(log)   # must precede create_all()
+            db.create_all()
             log('Tables ready: ' + ', '.join(sorted(db.metadata.tables.keys())))
 
-            _add_missing_columns(log)
+            academic_migration.add_missing_columns(log)
+            academic_migration.widen_token_column(log)
+            academic_migration.replace_per_course_active_session_index(log)
             _create_indexes(log)
             ensure_state_rows()
 
@@ -117,9 +106,13 @@ def init_database(app, log=print):
             else:
                 log('Demo data seeding skipped (set SEED_DEMO_DATA=true to enable)')
 
+            academic_migration.migrate_legacy_data(log)
+            for problem in academic_migration.verify(log):
+                log(f'  ! {problem}')
+
             log('=' * 50)
             log(f'Students: {Student.query.count()}  Users: {User.query.count()}  '
-                f'Courses: {Course.query.count()}')
+                f'Courses: {Course.query.count()}  Offerings: {CourseOffering.query.count()}')
             log('=' * 50)
             return True
         except Exception as exc:
@@ -159,7 +152,44 @@ def _seed_demo(app, admin, log):
         log('Sample course created: CS101')
 
 
+def backup_database(app, log=print):
+    """SQLite: copy the file. PostgreSQL: print the exact pg_dump command to run."""
+    import os
+    import shutil
+    from sqlalchemy.engine.url import make_url
+    url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
+    stamp = utcnow().strftime('%Y%m%d-%H%M%S')
+    if url.get_backend_name() == 'sqlite':
+        if not url.database or url.database == ':memory:':
+            log('In-memory database: nothing to back up.')
+            return None
+        target = f'{url.database}.{stamp}.bak'
+        shutil.copy2(url.database, target)
+        log(f'Backup written: {os.path.abspath(target)}')
+        return target
+    log('PostgreSQL detected. Take a backup with pg_dump BEFORE upgrading, for example:')
+    log(f'  pg_dump -U {url.username or "<user>"} -h {url.host or "localhost"} -p {url.port or 5432} '
+        f'-F c -f backup-{stamp}.dump {url.database}')
+    return None
+
+
 def register_cli(app):
+    @app.cli.command('backup-db')
+    def backup_db_command():
+        """Back up the database (SQLite) or print the pg_dump command (PostgreSQL)."""
+        backup_database(app, log=click.echo)
+
+    @app.cli.command('verify-academic')
+    def verify_academic_command():
+        """Read-only check that the academic upgrade lost nothing."""
+        with app.app_context():
+            problems = academic_migration.verify(click.echo)
+            for p in problems:
+                click.echo(f'PROBLEM: {p}')
+            if problems:
+                raise SystemExit(1)
+            click.echo('OK: every enrollment, attendance session and link is accounted for.')
+
     @app.cli.command('init-db')
     def init_db_command():
         """Create/upgrade tables and the admin account (idempotent)."""

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Generate Student Invite - FaceAttend{% endblock %}
+{% block title %}Student sign-up link - FaceAttend{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -63,6 +63,11 @@
 {% endblock %}
 
 {% block content %}
+<div class="alert alert-warning mt-3">
+    <strong>This link is only for NEW students to create an account.</strong>
+    To let students join one of your courses, give them that course's <strong>course code</strong> instead &mdash;
+    it is shown at the top of the course page under <a href="{{ url_for('offerings.my_offerings') }}">My Courses</a>.
+</div>
 <div class="row">
     <div class="col-md-8 mx-auto">
         <!-- Invite Card -->

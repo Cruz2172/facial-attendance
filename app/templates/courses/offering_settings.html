@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Registration settings{% endblock %}
+{% block content %}
+<div class="row"><div class="col-lg-6 mx-auto">
+  <div class="card">
+    <div class="card-header"><h5 class="mb-0">Registration settings &middot; {{ offering.label }}</h5></div>
+    <div class="card-body">
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3"><label class="form-label">Registration opens</label>
+          <input type="datetime-local" class="form-control" name="registration_open" value="{{ open_value }}"></div>
+        <div class="mb-3"><label class="form-label">Registration closes</label>
+          <input type="datetime-local" class="form-control" name="registration_close" value="{{ close_value }}"></div>
+        <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="requires_approval" id="ra" {{ 'checked' if offering.requires_approval }}>
+          <label class="form-check-label" for="ra">Require my approval for each registration</label></div>
+        <p class="small text-muted">Leave a date empty for no limit. Times are in the system time zone. Registrations flagged by a level check are always sent to you for approval.</p>
+        <div class="d-flex justify-content-end gap-2">
+          <a href="{{ url_for('courses.view_offering', offering_id=offering.id) }}" class="btn btn-secondary">Cancel</a>
+          <button class="btn btn-primary">Save</button></div>
+      </form>
+    </div>
+  </div>
+</div></div>
+{% endblock %}

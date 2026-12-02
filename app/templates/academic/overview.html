@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% from "academic/_status.html" import status_badge %}
+{% block title %}Academic Calendar{% endblock %}
+
+{% block content %}
+{% macro post_btn(url, label, cls='btn-primary', confirm=None, extra='') %}
+<form method="POST" action="{{ url }}" class="d-inline" {% if confirm %}onsubmit='return confirm({{ confirm|tojson }})'{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ extra|safe }}
+  <button class="btn {{ cls }}">{{ label }}</button>
+</form>
+{% endmacro %}
+<div class="container mt-4" style="max-width: 980px;">
+  <h1 class="h3 mb-1"><i class="fas fa-calendar-alt text-primary"></i> Academic Calendar</h1>
+  <p class="text-muted">Lecturers create their courses in the <strong>running</strong> semester. When it is over you end it and start the next one.
+    Ending a semester <strong>never deletes</strong> anything: all attendance stays in <a href="{{ url_for('records.index') }}">Attendance records</a>.</p>
+
+  {% if active_semester %}
+  <!-- A semester is running -->
+  <div class="card border-success mb-4"><div class="card-body">
+    <div class="small text-success fw-bold">RUNNING NOW</div>
+    <h2 class="h4">{{ active_semester.label }}</h2>
+    <p class="text-muted small mb-3">{{ active_semester.start_date }} &rarr; {{ active_semester.end_date }}</p>
+
+    <label class="form-label fw-bold">Student link for this semester</label>
+    {% if student_link %}
+    <div class="input-group mb-2">
+      <input class="form-control" id="studentLink" value="{{ student_link }}" readonly>
+      <button class="btn btn-outline-primary" type="button" onclick="copyLink()">Copy</button>
+    </div>
+    <p class="small text-muted">Students open it to create their account (or log in), enroll their face, then add the course codes their lecturers give them.</p>
+    {% else %}
+    <p class="text-muted small">No link yet.</p>
+    {% endif %}
+    {{ post_btn(url_for('academic.semester_link', semester_id=active_semester.id),
+                'Generate a new link' if student_link else 'Generate link', 'btn-outline-secondary btn-sm',
+                'Generate a new link? The previous link will stop working.' if student_link else None) }}
+
+    <hr>
+    <p class="mb-2">Registration for courses is <strong>{{ 'open' if active_semester.registration_open else 'closed' }}</strong>.</p>
+    {{ post_btn(url_for('academic.semester_registration', semester_id=active_semester.id),
+                'Close registration' if active_semester.registration_open else 'Open registration', 'btn-outline-primary btn-sm',
+                extra='<input type="hidden" name="open" value="' ~ (0 if active_semester.registration_open else 1) ~ '">') }}
+    {{ post_btn(url_for('academic.close_semester', semester_id=active_semester.id), 'End this semester', 'btn-warning btn-sm',
+                'End ' ~ active_semester.label ~ '? Nothing is deleted: registrations and attendance are kept safely in Records, and student levels do not change. Lecturers can no longer take attendance or add students for it.') }}
+    <a class="btn btn-link btn-sm" href="{{ url_for('academic.semester_detail', semester_id=active_semester.id) }}">See its courses</a>
+  </div></div>
+
+  {% else %}
+  <!-- Nothing running: start the next semester -->
+  <div class="card border-primary mb-4"><div class="card-body">
+    <div class="small text-primary fw-bold">{{ 'START THE NEXT SEMESTER' if sessions else 'GET STARTED' }}</div>
+    <h2 class="h5">Start a new semester</h2>
+    <p class="text-muted small">Lecturers then create their courses for it, and you get a student link to share.</p>
+    <form method="POST" action="{{ url_for('academic.start_semester') }}" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-3"><label class="form-label small">Semester</label>
+        <select class="form-select" name="semester_name">{% for n in semester_names %}<option {{ 'selected' if n == suggested_semester }}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label small">Starts</label><input class="form-control" type="date" name="start_date" required></div>
+      <div class="col-md-3"><label class="form-label small">Ends</label><input class="form-control" type="date" name="end_date" required></div>
+      <div class="col-md-3"><label class="form-label small">Academic year</label>
+        <input class="form-control" name="session_name" value="{{ suggested_session }}" pattern="\d{4}/\d{4}" required title="e.g. 2026/2027"></div>
+      <div class="col-12"><button class="btn btn-success"><i class="fas fa-play"></i> Start semester</button></div>
+    </form>
+  </div></div>
+  {% endif %}
+
+  {% if legacy %}
+  <div class="alert alert-warning small">
+    <strong>"Legacy Records"</strong> is a placeholder holding everything that existed before this upgrade. Use <em>Rename / change dates</em>
+    below to turn it into your real session (for example 2026/2027), so you don't have to create a new one.
+  </div>
+  {% endif %}
+
+  <!-- History: everything, quietly -->
+  <h2 class="h5 mt-4">All sessions</h2>
+  {% for ses in sessions %}
+  <div class="card mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+      <div><strong>{{ ses.name }}</strong> {{ status_badge(ses.status) }} <span class="text-muted small ms-2">{{ ses.start_date }} &rarr; {{ ses.end_date }}</span></div>
+      <div class="dropdown">
+        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">More</button>
+        <ul class="dropdown-menu dropdown-menu-end p-2">
+          {% if ses.status in ('upcoming', 'active') %}
+          <li><button class="dropdown-item" data-bs-toggle="collapse" data-bs-target="#edit{{ ses.id }}">Rename / change dates</button></li>
+          {% endif %}
+          {% if ses.status == 'upcoming' %}<li>{{ post_btn(url_for('academic.activate_session', session_id=ses.id), 'Make current', 'dropdown-item') }}</li>{% endif %}
+          {% if ses.status in ('upcoming', 'active') %}<li>{{ post_btn(url_for('academic.close_session', session_id=ses.id), 'Close session', 'dropdown-item', 'Close ' ~ ses.name ~ ' and all its semesters? Nothing is deleted.') }}</li>{% endif %}
+          {% if ses.status == 'closed' %}
+          <li>{{ post_btn(url_for('academic.reopen_session', session_id=ses.id), 'Reopen session', 'dropdown-item') }}</li>
+          <li>{{ post_btn(url_for('academic.archive_session', session_id=ses.id), 'Archive (protect for good)', 'dropdown-item', 'Archive ' ~ ses.name ~ '? Archived records are protected and cannot be reopened.') }}</li>
+          {% endif %}
+          {% if ses.status == 'archived' %}<li class="dropdown-item-text small text-muted">Archived: protected</li>{% endif %}
+        </ul>
+      </div>
+    </div>
+    {% if ses.status in ('upcoming', 'active') %}
+    <div class="collapse" id="edit{{ ses.id }}"><div class="card-body border-bottom bg-light">
+      <form method="POST" action="{{ url_for('academic.update_session', session_id=ses.id) }}" class="row g-2 align-items-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-md-3"><input class="form-control form-control-sm" name="name" value="{{ ses.name }}" pattern="\d{4}/\d{4}" required></div>
+        <div class="col-md-3"><input class="form-control form-control-sm" type="date" name="start_date" value="{{ ses.start_date }}" required></div>
+        <div class="col-md-3"><input class="form-control form-control-sm" type="date" name="end_date" value="{{ ses.end_date }}" required></div>
+        <div class="col-md-3"><button class="btn btn-primary btn-sm w-100">Save</button></div>
+      </form></div></div>
+    {% endif %}
+    <ul class="list-group list-group-flush">
+      {% for sem in ses.semesters %}
+      <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center">
+        <div><a href="{{ url_for('academic.semester_detail', semester_id=sem.id) }}">{{ sem.semester_name }}</a> {{ status_badge(sem.status) }}
+          <span class="text-muted small ms-2">{{ sem.start_date }} &rarr; {{ sem.end_date }} &middot; {{ offering_counts.get(sem.id, 0) }} course(s)</span></div>
+        <div>
+          {% if sem.status == 'closed' %}
+            {{ post_btn(url_for('academic.reopen_semester', semester_id=sem.id), 'Reopen', 'btn-sm btn-outline-secondary') }}
+            {{ post_btn(url_for('academic.archive_semester', semester_id=sem.id), 'Archive', 'btn-sm btn-outline-dark', 'Archive this semester? Archived records are protected.') }}
+          {% elif sem.status == 'upcoming' and ses.status == 'active' and not active_semester %}
+            {{ post_btn(url_for('academic.activate_semester', semester_id=sem.id), 'Start', 'btn-sm btn-success') }}
+          {% endif %}
+        </div>
+      </li>
+      {% else %}<li class="list-group-item text-muted small">No semesters yet.</li>{% endfor %}
+    </ul>
+  </div>
+  {% else %}<p class="text-muted">Nothing yet.</p>{% endfor %}
+
+  <p class="small text-muted mt-3">
+    <a href="{{ url_for('records.index') }}">Attendance records</a> &middot;
+    <a href="{{ url_for('academic.catalogue') }}">All courses</a> &middot;
+    <a href="{{ url_for('academic.audit_log') }}">Audit log</a> &middot;
+    <a href="{{ url_for('manage.semesters_page') }}">Old archives</a>
+  </p>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function copyLink() {
+  const el = document.getElementById('studentLink');
+  el.select();
+  (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+}
+</script>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Create my course{% endblock %}
+{% block content %}
+<div class="row"><div class="col-lg-7 mx-auto">
+  {% if not semester %}
+  <div class="alert alert-warning">There is no running semester yet. The administrator starts the semester first; then you can create your courses.</div>
+  {% else %}
+  <p class="text-muted text-center mb-3">Creating a course for <strong>{{ semester.label }}</strong></p>
+
+  {% if previous %}
+  <div class="card mb-3">
+    <div class="card-header fw-bold">Teach a course again</div>
+    <div class="card-body">
+      <form method="POST" class="row g-2 align-items-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-md-8"><select class="form-select" name="course_id" required>
+          {% for c in previous %}<option value="{{ c.id }}" {{ 'selected' if request.args.get('course_id', type=int) == c.id }}>{{ c.course_code }} - {{ c.course_name }}</option>{% endfor %}
+        </select></div>
+        <div class="col-md-4"><button class="btn btn-primary w-100">Use this semester</button></div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <div class="card-header fw-bold">Create a new course</div>
+    <div class="card-body">
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="row">
+          <div class="col-md-4 mb-3"><label class="form-label fw-bold">Course code</label>
+            <input class="form-control" name="course_code" placeholder="CSC 301" maxlength="20" required></div>
+          <div class="col-md-8 mb-3"><label class="form-label fw-bold">Course title</label>
+            <input class="form-control" name="course_name" placeholder="Algorithms" maxlength="200" required></div>
+        </div>
+        <div class="row">
+          <div class="col-md-4 mb-3"><label class="form-label">Level</label>
+            <input class="form-control" name="academic_level" placeholder="300"></div>
+          <div class="col-md-4 mb-3"><label class="form-label">Credit units</label>
+            <input class="form-control" type="number" name="credit_units" min="0" max="30"></div>
+          <div class="col-md-4 mb-3"><label class="form-label">Department</label>
+            <input class="form-control" name="department" maxlength="120"></div>
+        </div>
+        <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="requires_approval" id="ra">
+          <label class="form-check-label" for="ra">I want to approve each student myself</label></div>
+        <div class="d-flex justify-content-end gap-2">
+          <a href="{{ url_for('offerings.my_offerings') }}" class="btn btn-secondary">Cancel</a>
+          <button class="btn btn-primary">Create course</button></div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+</div></div>
+{% endblock %}

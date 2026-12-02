@@ -1,0 +1,5 @@
+{# Small coloured badge for a session / semester / offering status. #}
+{% macro status_badge(status) -%}
+{%- set colors = {'active': 'success', 'open': 'success', 'upcoming': 'info', 'concluded': 'warning', 'closed': 'secondary', 'archived': 'dark', 'approved': 'success', 'pending': 'warning', 'rejected': 'danger', 'withdrawn': 'secondary', 'retired': 'dark', 'inactive': 'secondary'} -%}
+<span class="badge bg-{{ colors.get(status, 'secondary') }}">{{ status|capitalize }}</span>
+{%- endmacro %}

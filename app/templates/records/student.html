@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ user.fullname }} - records{% endblock %}
+{% block content %}
+<div class="container mt-4" style="max-width: 900px;">
+  <a href="{{ url_for('records.index') }}" class="small"><i class="fas fa-arrow-left"></i> All records</a>
+  <div class="card mt-2 mb-4"><div class="card-body d-flex flex-wrap justify-content-between">
+    <div>
+      <h1 class="h4 mb-1">{{ user.fullname }}</h1>
+      <div class="text-muted">{% if profile %}Reg. number <strong>{{ profile.student_id }}</strong> &middot; {{ profile.course or '' }}{% if profile.level %} &middot; Level {{ profile.level }}{% endif %}{% endif %}</div>
+      <div class="small text-muted">{{ user.email }}</div>
+    </div>
+    <button class="btn btn-outline-secondary btn-sm align-self-start d-print-none" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+  </div></div>
+
+  {% for g in semesters %}
+  <h2 class="h5 mt-4">{{ g.semester.label }}</h2>
+  {% for c in g.courses %}
+  <div class="card mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+      <div><strong>{{ c.offering.course.course_code }}</strong> <span class="text-muted">{{ c.offering.course.course_name }}</span>
+        <span class="badge bg-light text-dark border ms-2">{{ c.registration.registration_type|capitalize }}</span>
+        {% if c.registration.approval_status != 'approved' %}<span class="badge bg-warning text-dark">{{ c.registration.approval_status|capitalize }}</span>{% endif %}</div>
+      <div class="small">Attended <strong>{{ c.attended }}</strong> of {{ c.total }} &middot; Missed <strong class="{{ 'text-danger' if c.missed else '' }}">{{ c.missed }}</strong> &middot; <strong>{{ c.percentage }}%</strong></div>
+    </div>
+    {% if c.sessions %}
+    <div class="card-body p-0">
+      <button class="btn btn-link btn-sm d-print-none" data-bs-toggle="collapse" data-bs-target="#c{{ c.registration.id }}">Show each session</button>
+      <div class="collapse" id="c{{ c.registration.id }}">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Date</th><th>Topic</th><th>Result</th><th>Marked</th></tr></thead>
+          <tbody>
+          {% for s in c.sessions %}
+            <tr class="{{ '' if s.present else 'table-danger' }}">
+              <td>{{ s.date.strftime('%Y-%m-%d') }} {{ s.time.strftime('%H:%M') if s.time }}</td>
+              <td>{{ s.topic or 'Regular Class' }}</td>
+              <td>{{ 'Present' if s.present else 'Absent' }}</td>
+              <td class="small text-muted">{% if s.present %}{{ (s.marked_at|localtime).strftime('%H:%M') if s.marked_at }} &middot; {{ s.how }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% else %}<div class="card-body text-muted small">No sessions held yet.</div>{% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="alert alert-info">This student has no registrations in the courses you can see.</div>
+  {% endfor %}
+</div>
+{% endblock %}

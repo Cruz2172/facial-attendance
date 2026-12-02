@@ -49,15 +49,21 @@
                                   placeholder="Brief description of the course content and objectives"></textarea>
                     </div>
 
-                    <div class="mb-3">
-                        <label for="schedule" class="form-label fw-bold">Schedule</label>
-                        <input type="text" 
-                               class="form-control" 
-                               id="schedule" 
-                               name="schedule" 
-                               placeholder="e.g., Mon/Wed 10:00 AM - 11:30 AM">
-                        <small class="text-muted">Enter the day(s) and time(s) for this course</small>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="credit_units" class="form-label fw-bold">Credit units</label>
+                            <input type="number" class="form-control" id="credit_units" name="credit_units" min="0" max="30" placeholder="e.g., 3">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="academic_level" class="form-label fw-bold">Level</label>
+                            <input type="text" class="form-control" id="academic_level" name="academic_level" placeholder="e.g., 300">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="department" class="form-label fw-bold">Department</label>
+                            <input type="text" class="form-control" id="department" name="department" maxlength="120">
+                        </div>
                     </div>
+                    <p class="text-muted small">The course is added to the official catalogue. You then create an offering for the semester you teach it.</p>
 
                     <div class="d-grid gap-2 d-md-flex justify-content-md-end">
                         <a href="{{ url_for('courses.list_courses') }}" class="btn btn-secondary me-md-2">

@@ -22,7 +22,7 @@ from sqlalchemy import update
 
 from .extensions import db
 from .face_core import ENCODING_LEN, parse_encodings
-from .models import AppState, CourseEnrollment, Student
+from .models import AppState, Student, StudentCourseRegistration
 
 FaceRecord = namedtuple('FaceRecord', 'id user_id student_id fullname email course')
 
@@ -43,7 +43,7 @@ class _FaceState:
         self.starts = np.empty(0, dtype=np.intp)    # starts[i] = first row of person i's templates
         self.records = ()                           # records[i] describes person i
         self.user_to_index = {}
-        self.rosters = {}                  # course_id -> frozenset(student pk)
+        self.rosters = {}                  # course_offering_id -> frozenset(student pk)
         self.checked_at = 0.0
 
 
@@ -94,8 +94,9 @@ def invalidate_face_cache():
     _bump(ROSTER_KEY)
 
 
-def invalidate_course_roster_cache(course_id=None):
-    """Course membership changed. (course_id kept for API compatibility.)"""
+def invalidate_course_roster_cache(offering_id=None):
+    """Offering membership changed. (The argument is kept for API compatibility;
+    every worker simply reloads its rosters.)"""
     _bump(ROSTER_KEY)
 
 
@@ -184,26 +185,27 @@ def get_known_faces():
     return [st.matrix[s] for s in st.starts], list(st.records)
 
 
-def get_roster_ids(course_id):
-    """frozenset of Student primary keys enrolled (active) in the course."""
+def get_roster_ids(offering_id):
+    """frozenset of Student primary keys with an APPROVED registration for the
+    course offering. Only these students may be marked present."""
     st = get_state()
-    cached = st.rosters.get(course_id)
+    cached = st.rosters.get(offering_id)
     if cached is not None:
         return cached
 
-    user_ids = [e.student_id for e in CourseEnrollment.query.filter_by(
-        course_id=course_id, status='active').with_entities(CourseEnrollment.student_id).all()]
+    user_ids = [r[0] for r in db.session.query(StudentCourseRegistration.student_id).filter_by(
+        course_offering_id=offering_id, approval_status='approved').all()]
     ids = frozenset(
         st.records[st.user_to_index[uid]].id for uid in user_ids if uid in st.user_to_index
     )
-    st.rosters[course_id] = ids
+    st.rosters[offering_id] = ids
     return ids
 
 
-def get_course_roster(course_id):
-    """(list of encodings, list of FaceRecord) for the course roster."""
+def get_course_roster(offering_id):
+    """(list of encodings, list of FaceRecord) for the offering roster."""
     st = get_state()
-    roster = get_roster_ids(course_id)
+    roster = get_roster_ids(offering_id)
     idx = [i for i, r in enumerate(st.records) if r.id in roster]
     return [st.matrix[st.starts[i]] for i in idx], [st.records[i] for i in idx]
 
